@@ -6,7 +6,8 @@
         ["sale_product_uom_price", "sale_ux"],
         ["l10n_ar_sale_product_uom_price", "l10n_ar_sale"],
         ["product_catalog_tree_stock", "product_catalog_tree_purchase", ["purchase"]],
-        ["stock_free_quantity", "stock_ux"]
+        ["stock_free_quantity", "stock_ux"],
+        ["sale_subscription_direct_debit", "account_direct_debit_ux"]
     ],
     "renamed_modules": [
         ["product_catalog_aeroo_report", "product_catalog_report"],
