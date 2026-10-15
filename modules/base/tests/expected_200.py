@@ -236,6 +236,46 @@ EXPECTED = {
             "name": "Upgrade case ledger clash",
         },
     },
+    # base/0.0.0/end-220-account_groups_to_parent_accounts.py: 20 elimina account.group
+    # y cada grupo pasa a ser una cuenta padre archivada, con el xmlid del grupo (respaldo
+    # en scripts/pre_odoo/always/220-backup_account_groups.py). Companias de la base
+    # canonica de 19: 7 Muebleria ARG (ar_ri) y 4 Muebleria ES (es_pymes).
+    "account.account": {
+        # Rama "grupo raiz": el grupo 1 Activo de ar_ri tiene que quedar como cuenta
+        # archivada y sin padre. Si el ref falta, nadie convirtio los grupos; si
+        # queda activa, se le pueden cargar asientos. El codigo no se declara: en 20
+        # depende de la compania, y el check lee con la del usuario.
+        company_ref(7, "account.account_group_activo"): {
+            "active": False,
+            "parent_id": None,
+        },
+        # Rama "grupo hijo": 1.1.1 Cajas y Bancos colgaba de 1.1 Activo Corriente.
+        # Si el padre no es ese, la jerarquia se armo con otro criterio que el de
+        # los grupos de 19.
+        company_ref(7, "account.account_group_cajas_y_bancos"): {
+            "active": False,
+            "parent_id": company_ref(7, "account.account_group_activo_corriente"),
+        },
+        # Rama "cuenta comun": 1.1.3.01.010 Deudores por ventas estaba en el grupo
+        # 1.1.3 Creditos por ventas. Tiene que colgar de esa cuenta padre y seguir
+        # activa: si queda archivada, la compania no puede facturar.
+        company_ref(7, "account.base_deudores_por_ventas"): {
+            "active": True,
+            "parent_id": company_ref(7, "account.account_group_creditos_por_ventas"),
+        },
+        # Rama "plan sin grupos en 20": es_pymes ya no trae grupos, asi que la cuenta
+        # 572 sale solo del respaldo. Parte del grupo 572 dentro de 57.
+        company_ref(4, "account.account_group_572"): {
+            "active": False,
+            "parent_id": company_ref(4, "account.account_group_57"),
+        },
+        # Cuenta comun de ese plan: 572000 Bancos estaba en el grupo 572. Si no
+        # cuelga de ahi, el script ignoro los grupos de los planes que 20 no migra.
+        company_ref(4, "account.account_common_572"): {
+            "active": True,
+            "parent_id": company_ref(4, "account.account_group_572"),
+        },
+    },
 }
 
 # Los scripts de base/0.0.0 corren en todos los saltos: este EXPECTED verifica
@@ -243,6 +283,7 @@ EXPECTED = {
 SCRIPTS = [
     "end-110-reload_translations.py",
     "end-185-restore_website_custom_views.py",
+    "end-220-account_groups_to_parent_accounts.py",
     "end-220-clean_broken_filters.py",
     "end-220-journal_book_groups_to_ledgers.py",
     "end-230-fill_partner_country.py",
