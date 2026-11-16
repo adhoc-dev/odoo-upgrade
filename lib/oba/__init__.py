@@ -24,6 +24,7 @@ from .output import (
     set_result,
 )
 from .request_context import request_context
+from .saved_domains import domain_missing_fields, fix_domain_operators
 from .timing import timed
 from .xmlids import reattribute_field_xmlids
 
@@ -36,6 +37,8 @@ __all__ = [
     "add_customer_note",
     "create_backup",
     "create_record_provider",
+    "domain_missing_fields",
+    "fix_domain_operators",
     "jump_versions",
     "log_message",
     "reattribute_field_xmlids",
