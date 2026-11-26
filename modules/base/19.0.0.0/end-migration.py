@@ -3150,6 +3150,19 @@ def migrate_warehouse_stock_to_company(cr, env):
     T-125292: "AD Interiores casa central" termina con el almacén en su
     branch pero todo el stock y los movimientos en la compañía padre, lo que
     rompe cualquier pedido de venta por incompatibilidad de compañía.
+
+    Lo mismo vale para lo que cuelga del warehouse por warehouse_id: sus
+    stock.rule, los stock.picking.type sin store_id (los archivados) con sus
+    ir.sequence, y los stock.warehouse.orderpoint. Una regla en la parent crea movimientos en la
+    parent hacia ubicaciones de la branch, y Odoo rechaza el cruce al
+    confirmar el pedido o validar la entrega. Las reglas sin company quedan
+    como están (son compartidas). Una regla y su ruta tienen que tener la
+    misma company, así que también se mueven las rutas que son solo de este
+    warehouse, con sus reglas sin warehouse; una regla cuya ruta queda en otra
+    company (la comparten varios warehouses) no se mueve y se avisa en el log.
+    Las stock.putaway.rule siguen a su ubicación de entrada. Una ir.sequence
+    se mueve solo si todos los tipos de operación que la usan quedaron en la
+    misma company; si no, se avisa en el log.
     """
     if "stock.warehouse" not in env:
         return
@@ -3225,16 +3238,154 @@ def migrate_warehouse_stock_to_company(cr, env):
         )
         moved_pickings = cr.rowcount
 
+        cr.execute(
+            """
+            UPDATE stock_picking_type
+               SET company_id = %s
+             WHERE warehouse_id = %s
+               AND company_id IS DISTINCT FROM %s
+            """,
+            (company.id, warehouse.id, company.id),
+        )
+        moved_picking_types = cr.rowcount
+
+        moved_putaway_rules = 0
+        if util.table_exists(cr, "stock_putaway_rule"):
+            cr.execute(
+                """
+                UPDATE stock_putaway_rule
+                   SET company_id = %s
+                 WHERE location_in_id = ANY(%s)
+                   AND company_id != %s
+                """,
+                (company.id, location_ids, company.id),
+            )
+            moved_putaway_rules = cr.rowcount
+
+        # A rule and its route must share the company: move the routes that only
+        # serve this warehouse, then the rules whose route allows it. An archived
+        # route (the warehouse cross-dock) has no warehouses, only its rules.
+        cr.execute(
+            """
+            UPDATE stock_route r
+               SET company_id = %(company)s
+             WHERE r.company_id IS NOT NULL
+               AND r.company_id != %(company)s
+               AND (EXISTS (
+                        SELECT 1 FROM stock_route_warehouse rw
+                         WHERE rw.route_id = r.id AND rw.warehouse_id = %(warehouse)s
+                    )
+                    OR EXISTS (
+                        SELECT 1 FROM stock_rule sr
+                         WHERE sr.route_id = r.id AND sr.warehouse_id = %(warehouse)s
+                    ))
+               AND NOT EXISTS (
+                       SELECT 1 FROM stock_route_warehouse rw
+                        WHERE rw.route_id = r.id AND rw.warehouse_id != %(warehouse)s
+                   )
+               AND NOT EXISTS (
+                       SELECT 1 FROM stock_rule sr
+                        WHERE sr.route_id = r.id
+                          AND sr.warehouse_id IS NOT NULL
+                          AND sr.warehouse_id != %(warehouse)s
+                   )
+         RETURNING r.id
+            """,
+            {"company": company.id, "warehouse": warehouse.id},
+        )
+        moved_route_ids = [row[0] for row in cr.fetchall()]
+        moved_routes = len(moved_route_ids)
+
+        # Rules without a warehouse follow their route when the route moved.
+        cr.execute(
+            """
+            UPDATE stock_rule sr
+               SET company_id = %(company)s
+             WHERE (sr.warehouse_id = %(warehouse)s
+                    OR (sr.warehouse_id IS NULL AND sr.route_id = ANY(%(routes)s)))
+               AND sr.company_id IS NOT NULL
+               AND sr.company_id != %(company)s
+               AND NOT EXISTS (
+                       SELECT 1 FROM stock_route r
+                        WHERE r.id = sr.route_id
+                          AND r.company_id IS NOT NULL
+                          AND r.company_id != %(company)s
+                   )
+            """,
+            {"company": company.id, "warehouse": warehouse.id, "routes": moved_route_ids},
+        )
+        moved_rules = cr.rowcount
+
+        cr.execute(
+            """
+            SELECT sr.id
+              FROM stock_rule sr
+             WHERE sr.warehouse_id = %s
+               AND sr.company_id IS NOT NULL
+               AND sr.company_id != %s
+            """,
+            (warehouse.id, company.id),
+        )
+        kept_rule_ids = [row[0] for row in cr.fetchall()]
+        if kept_rule_ids:
+            env.invalidate_all()
+            kept_rules = env["stock.rule"].with_context(active_test=False).browse(kept_rule_ids)
+            details = []
+            for rule in kept_rules:
+                route = rule.route_id.with_context(active_test=False)
+                details.append(
+                    "rule %s '%s' (company %s, active %s) on route %s '%s' "
+                    "(company %s, active %s, warehouses %s, rule warehouses %s)"
+                    % (
+                        rule.id,
+                        rule.name,
+                        rule.company_id.id,
+                        rule.active,
+                        route.id,
+                        route.name,
+                        route.company_id.id,
+                        route.active,
+                        route.warehouse_ids.ids,
+                        route.rule_ids.warehouse_id.ids,
+                    )
+                )
+            _logger.warning(
+                "Warehouse '%s' (ID: %s): rules stay in another company because "
+                "their route also serves other warehouses; review them by hand: %s",
+                warehouse.name,
+                warehouse.id,
+                "; ".join(details),
+            )
+
+        moved_orderpoints = 0
+        if util.table_exists(cr, "stock_warehouse_orderpoint"):
+            cr.execute(
+                """
+                UPDATE stock_warehouse_orderpoint
+                   SET company_id = %s
+                 WHERE warehouse_id = %s
+                   AND company_id IS DISTINCT FROM %s
+                """,
+                (company.id, warehouse.id, company.id),
+            )
+            moved_orderpoints = cr.rowcount
+
         if (
             moved_locations
             or moved_quants
             or moved_moves
             or moved_move_lines
             or moved_pickings
+            or moved_picking_types
+            or moved_putaway_rules
+            or moved_routes
+            or moved_rules
+            or moved_orderpoints
         ):
             _logger.info(
                 "Warehouse '%s' (ID: %s) -> company '%s' (ID: %s): "
-                "%s locations, %s quants, %s moves, %s move lines, %s pickings realigned",
+                "%s locations, %s quants, %s moves, %s move lines, %s pickings, "
+                "%s picking types, %s putaway rules, %s routes, %s rules, %s orderpoints realigned",
                 warehouse.name,
                 warehouse.id,
                 company.name,
@@ -3244,7 +3395,53 @@ def migrate_warehouse_stock_to_company(cr, env):
                 moved_moves,
                 moved_move_lines,
                 moved_pickings,
+                moved_picking_types,
+                moved_putaway_rules,
+                moved_routes,
+                moved_rules,
+                moved_orderpoints,
             )
+
+    # The picking type rejects a sequence of another company, its parent
+    # included. Runs once, after every warehouse moved its picking types, so a
+    # shared sequence moves only when all its picking types ended up together.
+    cr.execute(
+        """
+        WITH target AS (
+            SELECT pt.sequence_id, MIN(pt.company_id) AS company_id
+              FROM stock_picking_type pt
+             WHERE pt.sequence_id IS NOT NULL
+             GROUP BY pt.sequence_id
+            HAVING COUNT(DISTINCT pt.company_id) = 1
+        )
+        UPDATE ir_sequence s
+           SET company_id = t.company_id
+          FROM target t
+         WHERE s.id = t.sequence_id
+           AND s.company_id IS NOT NULL
+           AND s.company_id != t.company_id
+        """
+    )
+    if cr.rowcount:
+        _logger.info("%s picking type sequences realigned with their company", cr.rowcount)
+
+    cr.execute(
+        """
+        SELECT pt.sequence_id
+          FROM stock_picking_type pt
+          JOIN ir_sequence s ON s.id = pt.sequence_id
+         WHERE s.company_id IS NOT NULL
+         GROUP BY pt.sequence_id
+        HAVING COUNT(DISTINCT pt.company_id) > 1
+        """
+    )
+    shared_sequence_ids = [row[0] for row in cr.fetchall()]
+    if shared_sequence_ids:
+        _logger.warning(
+            "Sequences %s are shared by picking types of different companies; "
+            "review them by hand",
+            shared_sequence_ids,
+        )
 
 
 def migrate_store_to_branch(cr, env):
