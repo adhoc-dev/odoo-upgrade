@@ -25,6 +25,10 @@ EXPECTED = {
         # parametro y las bases que mostraban la imagen la pierden en el presupuesto.
         ref("base.main_company"): {
             "display_product_images_on_so": True,
+            # Rama "numeracion prendida": parte de sale_order_line_number.number_sale_order_line
+            # = 'True'. En 20 el ajuste nace en False; si queda asi, el script no paso el
+            # parametro y las bases que numeraban las lineas dejan de verlas.
+            "show_sol_numbers": True,
         },
     },
     "sale.order": {
