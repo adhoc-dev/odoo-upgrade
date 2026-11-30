@@ -1,4 +1,4 @@
-from odoo.upgrade.testing import IntegrityCase
+from oba.integrity import IntegrityCase
 from odoo.tools.safe_eval import safe_eval
 
 
