@@ -244,11 +244,19 @@ antes del `-u` y no tienen este carril.
 Un expected declara el valor que tiene que quedar. Una invariante dice que un
 valor no cambia con la actualización (las ventas confirmadas, las empresas
 activas): se toma en la base de origen y se compara después del `-u`. Es el
-`IntegrityCase` de `odoo.upgrade.testing`, sin nada propio encima.
+`IntegrityCase` de `odoo.upgrade.testing`, a través de `oba.integrity`.
 
 - Vive en `modules/<modulo>/tests/test_integrity_*.py`, una clase por
   invariante, con `invariant()` y `message`. Odoo la descubre por el
   `--upgrade-path`.
+- Hereda de `oba.integrity.IntegrityCase`, que la corre desde
+  `FIRST_TARGET_VERSION` (20 por defecto). En un salto anterior la comparación
+  sigue en la UL de test, y la invariante saltea el *prepare* y el *check*. Al
+  pasar una UL a invariante, a la UL se le saca el upgrade type de esa versión.
+- La versión es la de destino de la serie, que el provider pasa en
+  `ODOO_UPG_DB_TARGET_VERSION`: el *prepare* corre en la base original, antes
+  del primer salto. Sin la variable (runbot, una corrida local) el *prepare*
+  corre y el *check* toma la versión del Odoo que lo corre.
 - El valor se guarda en `upgrade_test_data` (`key`, `class`, `value`). La clave
   es módulo + archivo + clase: renombrar el archivo deja la invariante sin
   valor.
@@ -269,7 +277,9 @@ fila no guarda la versión, así que el valor copiado vale lo mismo que uno
 tomado antes del pase.
 
 `check` sale con exit 1 si una invariante falla, y también si no tiene valor:
-Odoo la saltea con una línea INFO y la deja en verde.
+Odoo la saltea con una línea INFO y la deja en verde. Al final deja una línea
+`=== integrity: FAIL <invariante>: <detalle> ===` por cada falla, que es lo que
+lee el provider.
 
 Esto choca con la ADR 0007 («el check es el único carril»): el *prepare* corre
 sobre la base de origen. El cambio se propone en la

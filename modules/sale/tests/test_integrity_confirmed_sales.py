@@ -1,4 +1,4 @@
-from odoo.upgrade.testing import IntegrityCase
+from oba.integrity import IntegrityCase
 
 
 class TestConfirmedSales(IntegrityCase):

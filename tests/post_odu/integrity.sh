@@ -7,6 +7,8 @@
 #
 # The odoo command comes from ODOO_BIN (default: odoo). Exit 1 when an invariant fails, and
 # also when one has no value saved: Odoo skips it with an INFO line and leaves it green.
+# The check ends with one "=== integrity: FAIL <invariant>: <detail> ===" line per failure,
+# which is what the provider reads.
 set -o pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -16,6 +18,8 @@ read -ra ODOO <<< "${ODOO_BIN:-odoo}"
 run_tests() {
     local phase=$1 db=$2
     shift 2
+    # The invariants import oba, like the scripts of the -u
+    PYTHONPATH="$ROOT/lib${PYTHONPATH:+:$PYTHONPATH}" \
     "${ODOO[@]}" -d "$db" --upgrade-path="$ROOT/modules" --test-tags "integrity_case.test_$phase" \
         --stop-after-init --log-handler=odoo.upgrade.testing:INFO "$@"
 }
@@ -37,11 +41,29 @@ check)
     trap 'rm -f "$log"' EXIT
     run_tests check "${@:2}" 2>&1 | tee "$log"
     status=$?
-    if grep -q "No value found for" "$log"; then
-        echo "=== integrity: FAIL - invariants without a value, so nothing was compared ==="
-        grep -o "No value found for [^,]*" "$log"
-        status=1
-    fi
+    python3 - "$log" <<'EOF_PY' || status=1
+import re
+import sys
+
+text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+failed = False
+# A failure runs from Odoo's FAIL/ERROR line to the next log line
+for name, block in re.findall(
+    r"(?:FAIL|ERROR): (\w+)\.test_check\n(.*?)(?=^\d{4}-\d{2}-\d{2} |\Z)", text, re.M | re.S
+):
+    lines = [line for line in block.splitlines() if line.strip()]
+    error = next((line for line in lines if re.match(r"\w[\w.]*: ", line)), "")
+    # unittest appends " : <message>" to the last line of a long assertion
+    tail = re.search(r" : (.+)$", lines[-1]) if len(lines) > 1 else None
+    message = tail.group(1) if tail else ""
+    error = error.removesuffix(" : " + message) if message else error
+    print("=== integrity: FAIL %s: %s ===" % (name, "; ".join(filter(None, [message, error]))))
+    failed = True
+for key in re.findall(r"No value found for (\S+), skipping check", text):
+    print("=== integrity: FAIL %s: no value saved, nothing was compared ===" % key)
+    failed = True
+sys.exit(1 if failed else 0)
+EOF_PY
     exit $status
     ;;
 *)
