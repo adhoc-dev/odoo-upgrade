@@ -75,6 +75,30 @@ def migrate(env):
     if main_rule:
         _register_xmlid(env, "rule_main_warehouse", main_rule)
 
+    # Tipos de venta: uno con el almacen del store, que tiene que seguirlo a la
+    # sucursal, y otro con el almacen de la main company, que se queda.
+    if "sale.order.type" in env and "warehouse_id" in env["sale.order.type"]._fields:
+        env["sale.order.type"]._load_records([
+            {
+                "xml_id": "upgrade_prepare_demo.sale_type_store_to_branch",
+                "values": {
+                    "name": "Upgrade Store To Branch",
+                    "company_id": main_company.id,
+                    "warehouse_id": warehouse.id,
+                },
+                "noupdate": True,
+            },
+            {
+                "xml_id": "upgrade_prepare_demo.sale_type_main_warehouse",
+                "values": {
+                    "name": "Upgrade Main Warehouse",
+                    "company_id": main_company.id,
+                    "warehouse_id": env.ref("stock.warehouse0").id,
+                },
+                "noupdate": True,
+            },
+        ])
+
     env["product.product"]._load_records([{
         "xml_id": "upgrade_prepare_demo.product_store_to_branch",
         "values": {"name": "Upgrade Store To Branch", "type": "consu", "is_storable": True},

@@ -3621,10 +3621,12 @@ def migrate_store_to_branch(cr, env):
         step_done(env, step + "7")
 
     # 8. Alinear sale.order.type con la nueva jerarquía: el order type se
-    # comparte desde la parent pero factura con el diario de la sucursal.
+    # comparte desde la parent pero factura con el diario de la sucursal. El que
+    # tiene el almacén de una sucursal pasa a esa sucursal.
     if step_pending(env, step + "8"):
         _logger.info("Aligning sale.order.type company references")
         align_order_type_invoice_company(cr)
+        move_order_types_to_warehouse_company(cr)
         clean_order_type_inconsistent_refs(cr)
         step_done(env, step + "8")
 
@@ -4306,6 +4308,119 @@ def align_order_type_invoice_company(cr):
         "Alineado invoice_company_id a la company del diario en %s sale.order.type",
         cr.rowcount,
     )
+
+
+def move_order_types_to_warehouse_company(cr):
+    """Pasa el sale.order.type a la sucursal de su almacén.
+
+    Una orden de venta solo ofrece los tipos y los almacenes de su propia
+    company. Un tipo que queda en la parent con el almacén de una sucursal deja
+    la orden en la parent, y ahí el almacén de la sucursal no se puede elegir:
+    la mercadería sale de un almacén de la parent. Se mueve solo si lo que el
+    tipo referencia sigue valiendo en la sucursal; si no, se queda en la parent,
+    clean_order_type_inconsistent_refs le limpia el almacén y se avisa en el log.
+    El diario y invoice_company_id no se tocan: la factura sigue saliendo en la
+    company del diario.
+    """
+    if not (
+        table_exists(cr, "sale_order_type")
+        and util.column_exists(cr, "sale_order_type", "warehouse_id")
+    ):
+        return
+
+    # Company-checked references that must allow the branch.
+    conditions = [
+        SQL(
+            """
+            NOT EXISTS (
+                SELECT 1 FROM %(table)s ref
+                 WHERE ref.id = sot.%(column)s
+                   AND ref.company_id IS NOT NULL
+                   AND ref.company_id != sw.company_id
+            )
+            """,
+            table=SQL.identifier(table),
+            column=SQL.identifier(column),
+        )
+        for column, table in (
+            ("pricelist_id", "product_pricelist"),
+            ("payment_term_id", "account_payment_term"),
+            ("team_id", "crm_team"),
+            ("fiscal_position_id", "account_fiscal_position"),
+            ("picking_type_id", "stock_picking_type"),
+            ("sequence_id", "ir_sequence"),
+        )
+        if util.column_exists(cr, "sale_order_type", column)
+        and util.column_exists(cr, table, "company_id")
+    ]
+    cr.execute(
+        """
+        SELECT relation_table, column1, column2
+          FROM ir_model_fields
+         WHERE model = 'sale.order.type' AND name = 'route_ids'
+        """
+    )
+    route_rel = cr.fetchone()
+    if route_rel and all(route_rel) and table_exists(cr, route_rel[0]):
+        rel_table, type_column, route_column = route_rel
+        conditions.append(
+            SQL(
+                """
+                NOT EXISTS (
+                    SELECT 1 FROM %(rel)s rel
+                      JOIN stock_route r ON r.id = rel.%(route)s
+                     WHERE rel.%(type)s = sot.id
+                       AND r.company_id IS NOT NULL
+                       AND r.company_id != sw.company_id
+                )
+                """,
+                rel=SQL.identifier(rel_table),
+                route=SQL.identifier(route_column),
+                type=SQL.identifier(type_column),
+            )
+        )
+
+    cr.execute(
+        SQL(
+            """
+            UPDATE sale_order_type sot
+               SET company_id = sw.company_id
+              FROM stock_warehouse sw, res_company wc, res_company tc
+             WHERE sw.id = sot.warehouse_id
+               AND wc.id = sw.company_id
+               AND tc.id = sot.company_id
+               AND wc.id != tc.id
+               AND wc.parent_path LIKE tc.parent_path || '%%'
+               AND %s
+            RETURNING sot.id
+            """,
+            SQL(" AND ").join(conditions) if conditions else SQL("TRUE"),
+        )
+    )
+    moved_ids = [row[0] for row in cr.fetchall()]
+    _logger.info(
+        "Moved %s sale.order.type to the company of their warehouse: %s",
+        len(moved_ids),
+        moved_ids,
+    )
+
+    cr.execute(
+        """
+        SELECT sot.id, sot.warehouse_id
+          FROM sale_order_type sot
+          JOIN stock_warehouse sw ON sw.id = sot.warehouse_id
+         WHERE sw.company_id != sot.company_id
+         ORDER BY sot.id
+        """
+    )
+    kept = cr.fetchall()
+    if kept:
+        _logger.warning(
+            "sale.order.type (id, warehouse) %s stay in their company because a "
+            "reference is not valid in the warehouse company; their warehouse is "
+            "cleared, review them by hand",
+            kept,
+        )
 
 
 def clean_order_type_inconsistent_refs(cr):

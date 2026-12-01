@@ -126,6 +126,22 @@ EXPECTED = {
             "company_id": ref("upgrade_prepare_demo.company_store_to_branch"),
         },
     },
+    "sale.order.type": {
+        # El tipo de venta con el almacen sembrado. Una orden solo ofrece los
+        # tipos y almacenes de su company: si el tipo queda en la main company,
+        # la orden tambien, el almacen de la branch no se puede elegir y la
+        # mercaderia sale de un almacen de la parent. Si el almacen aparece
+        # vacio, el tipo no se movio y la migracion se lo limpio.
+        ref("upgrade_prepare_demo.sale_type_store_to_branch"): {
+            "company_id": ref("upgrade_prepare_demo.company_store_to_branch"),
+            "warehouse_id": ref("upgrade_prepare_demo.warehouse_store_to_branch"),
+        },
+        # Preservacion: el tipo con el almacen de la main company no se mueve.
+        ref("upgrade_prepare_demo.sale_type_main_warehouse"): {
+            "company_id": ref("base.main_company"),
+            "warehouse_id": ref("stock.warehouse0"),
+        },
+    },
     "stock.warehouse.orderpoint": {
         # Misma rama para el reabastecimiento: parte en la main company sobre
         # el almacen sembrado. Si queda ahi, la regla de reabastecimiento
