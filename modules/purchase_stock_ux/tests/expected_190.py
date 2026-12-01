@@ -13,6 +13,13 @@
 #
 # Cada caso lleva su comentario de QUÉ verifica: la rama de la transformación,
 # el valor de partida y por qué ese resultado es el correcto.
+#
+# Y de pre-delivery_status_usages.py: los usos de delivery_status (18) pasan a
+# receipt_status (19), con los valores traducidos:
+#   'to receive' -> in ['pending', 'partial']
+#   'received'   -> in ['full']
+#   'no'         -> vacío (False)
+# Los siembra tests/pre_odu/purchase_stock_ux/180_190/020-delivery_status_usages.py.
 
 EXPECTED = {
     "purchase.order": {
@@ -34,6 +41,35 @@ EXPECTED = {
         # probable de este tipo de migración.
         ref("upgrade_prepare_demo.po_force_delivered_null"): {
             "force_delivered_status": None,
+        },
+    },
+    "ir.filters": {
+        # Parte de delivery_status = 'to receive' y agrupa por el campo. "Por
+        # recibir" en 19 es pendiente o parcial; si queda delivery_status, la UL
+        # que limpia favoritos anula la condicion y el filtro deja de filtrar.
+        ref("upgrade_prepare_demo.filter_pol_delivery_to_receive"): {
+            "domain": "[('receipt_status', 'in', ['pending', 'partial'])]",
+            "context": "{'group_by': ['receipt_status']}",
+        },
+        # Parte de in ['no', 'received'] sobre la orden. 'no' no tiene valor en
+        # 19: si no aparece el "= False", se pierden las ordenes sin recepcion.
+        ref("upgrade_prepare_demo.filter_po_delivery_no_or_received"): {
+            "domain": "['|', ('receipt_status', 'in', ['full']), ('receipt_status', '=', False)]",
+        },
+        # Preservacion: si cambia, el reemplazo alcanzo favoritos ajenos.
+        ref("upgrade_prepare_demo.filter_pol_without_delivery"): {
+            "domain": "[('name', 'ilike', 'Upgrade')]",
+        },
+    },
+    "ir.exports.line": {
+        # Columna directa sobre la orden. Si sigue con delivery_status, la UL 919
+        # la quita de la plantilla.
+        ref("upgrade_prepare_demo.export_line_po_delivery_status"): {
+            "name": "receipt_status",
+        },
+        # El campo de la linea por camino. Si no cambia, el camino no se resolvio.
+        ref("upgrade_prepare_demo.export_line_pol_delivery_status"): {
+            "name": "order_line/receipt_status",
         },
     },
 }
