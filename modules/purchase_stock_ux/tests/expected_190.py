@@ -1,5 +1,6 @@
 # Test declarativo de la migración 18->19 de purchase_stock_ux.
-# Cobertura del remapeo de force_delivered_status (misma que el PR #172):
+# Cobertura del remapeo de force_delivered_status (misma que el PR #172) y del
+# renombre de delivery_status en los favoritos (al final del archivo):
 #
 # 18.0: ('no', 'received')  ->  19.0: ('pending', 'partial', 'full')
 #   'no'        -> vacío (NULL)
@@ -34,6 +35,39 @@ EXPECTED = {
         # probable de este tipo de migración.
         ref("upgrade_prepare_demo.po_force_delivered_null"): {
             "force_delivered_status": None,
+        },
+    },
+    # delivery_status (18) -> receipt_status (19) en los favoritos:
+    #   'to receive' -> in ('pending', 'partial')
+    #   'received'   -> 'full'
+    #   'no'         -> vacío (False)
+    # Siembra: purchase_stock_ux/180_190/020-delivery_status_filters.py.
+    "ir.filters": {
+        # Rama 'to receive', el caso del favorito de tomalino. Parte de
+        # ('delivery_status', '=', 'to receive'); si queda el valor viejo, el
+        # favorito no trae ninguna línea, y si queda sin condición, las trae todas.
+        ref("upgrade_prepare_demo.filter_pol_delivery_to_receive"): {
+            "domain": "[('receipt_status', 'in', ['pending', 'partial'])]",
+        },
+        # Rama 'received'. Parte de ('delivery_status', '=', 'received'); verifica
+        # que el mapeo no lo confunda con 'partial'.
+        ref("upgrade_prepare_demo.filter_pol_delivery_received"): {
+            "domain": "[('receipt_status', '=', 'full')]",
+        },
+        # Rama 'no' con operador negativo. Parte de ('delivery_status', '!=', 'no');
+        # en 19 la línea sin confirmar queda vacía, así que el valor pasa a False.
+        ref("upgrade_prepare_demo.filter_pol_delivery_not_no"): {
+            "domain": "[('receipt_status', '!=', False)]",
+        },
+        # Rama de la orden, donde el campo pasa a ser el nativo de 19. Parte de
+        # ('delivery_status', '=', 'to receive') sobre purchase.order.
+        ref("upgrade_prepare_demo.filter_po_delivery_to_receive"): {
+            "domain": "[('receipt_status', 'in', ['pending', 'partial'])]",
+        },
+        # Rama de preservación: el favorito ya usaba el receipt_status nativo de
+        # 18 con un valor válido en 19. Si cambia, el script tradujo un valor nuevo.
+        ref("upgrade_prepare_demo.filter_po_receipt_pending"): {
+            "domain": "[('receipt_status', '=', 'pending')]",
         },
     },
 }
