@@ -54,6 +54,9 @@ def _restore_moves(cr):
     esto lo sigue. Los costos en destino que el pase no sumó quedan en moneda en
     `stock_valuation_adjustment_lines`. En 19 el valor de un movimiento va siempre en
     positivo, también en las salidas, así que va el absoluto.
+
+    Si ninguna combinación coincide, el pase reescribió el valor en pesos: la moneda se
+    carga con el valor nuevo y la cotización de la capa propia de 18.
     """
     chosen = SQL(
         """
@@ -95,22 +98,49 @@ def _restore_moves(cr):
         )
     )
     restored = cr.rowcount
+    # Moves whose value the upgrade rewrote: no layer set adds up to it, so the value in
+    # currency keeps the rate of the move's own 18 layer.
+    rated = SQL(
+        "ROUND(ABS(m.value * p.own_currency / p.own_value), 2)",
+    )
     cr.execute(
         SQL(
             """
             %(chosen)s
-            SELECT p.move_id
-              FROM (SELECT DISTINCT move_id FROM %(backup)s WHERE move_id IS NOT NULL) p
+            UPDATE stock_move m
+               SET value_in_currency = %(rated)s
+              FROM parts p
+             WHERE m.id = p.move_id
+               AND NOT EXISTS (SELECT 1 FROM chosen ch WHERE ch.move_id = p.move_id)
+               AND COALESCE(m.value, 0) <> 0
+               AND COALESCE(p.own_value, 0) <> 0
+               AND COALESCE(p.own_currency, 0) <> 0
+               AND m.value_in_currency IS DISTINCT FROM %(rated)s
+            """,
+            chosen=chosen,
+            rated=rated,
+        )
+    )
+    cr.execute(
+        SQL(
+            """
+            %(chosen)s
+            SELECT p.move_id,
+                   COALESCE(m.value, 0) <> 0
+                   AND COALESCE(p.own_value, 0) <> 0
+                   AND COALESCE(p.own_currency, 0) <> 0 AS rated
+              FROM parts p
               JOIN stock_move m ON m.id = p.move_id
              WHERE NOT EXISTS (SELECT 1 FROM chosen ch WHERE ch.move_id = p.move_id)
              ORDER BY p.move_id
             """,
             chosen=chosen,
-            backup=SQL.identifier(BACKUP_TABLE),
         )
     )
-    unmatched = [move_id for (move_id,) in cr.fetchall()]
-    return restored, unmatched
+    rows = cr.fetchall()
+    rated_moves = [move_id for move_id, is_rated in rows if is_rated]
+    unmatched = [move_id for move_id, is_rated in rows if not is_rated]
+    return restored, rated_moves, unmatched
 
 
 def _check_landed_costs(cr):
@@ -245,11 +275,20 @@ def migrate(cr, version):
         )
         return
 
-    moves, unmatched = _restore_moves(cr)
+    moves, rated_moves, unmatched = _restore_moves(cr)
     _logger.info("Valor en moneda cargado en %s movimientos", moves)
+    if rated_moves:
+        # El pase les cambió el valor en pesos: la moneda va con la cotización de la capa de
+        # 18, pero el importe en pesos conviene revisarlo.
+        _logger.warning(
+            "%s movimientos con otro valor en pesos que en 18: la moneda se cargó con la cotización "
+            "de su capa. Primeros: %s",
+            len(rated_moves),
+            rated_moves[:20],
+        )
     if unmatched:
-        # Ninguna combinación de sus capas de 18 da el valor en pesos que dejó el pase: el
-        # valor en moneda queda sin cargar y hay que mirarlo a mano.
+        # Ninguna combinación de sus capas de 18 da el valor en pesos que dejó el pase, y la
+        # capa no trae cotización: el valor en moneda queda sin cargar.
         _logger.warning(
             "%s movimientos sin valor en moneda: sus capas no suman el valor que dejó el pase. Primeros: %s",
             len(unmatched),
