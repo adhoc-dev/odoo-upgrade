@@ -4537,6 +4537,64 @@ def copy_parent_account_defaults_to_branches(
             )
 
 
+def drop_inactive_branch_companies(env, company_mapping):
+    """Drop inactive companies from the B side of the company mapping.
+
+    An archived B would be hung under A like any branch, and its accounts then
+    collide with the live ones in the code uniqueness checks. A mapping left
+    without B is discarded. Raises if A is inactive. The stored parameter is
+    updated when something is dropped and a mapping remains.
+    """
+    mappings = (
+        company_mapping
+        if isinstance(company_mapping, (list, tuple))
+        else [company_mapping]
+    )
+    Company = env["res.company"].with_context(active_test=False)
+    result = []
+    changed = False
+    for mapping in mappings:
+        id_a = mapping.get("a")
+        ids_b = mapping.get("b")
+        if not id_a or not ids_b:
+            result.append(mapping)
+            continue
+        b_is_list = isinstance(ids_b, (list, tuple))
+        ids_b = list(ids_b) if b_is_list else [ids_b]
+
+        if not Company.search([("id", "=", id_a), ("active", "=", True)]):
+            raise UserError(
+                "La compañía A (id %s) del mapeo está inactiva. Revisar el parámetro "
+                '"migration_19_end_multicompany".' % id_a
+            )
+        active_ids = set(
+            Company.search([("id", "in", ids_b), ("active", "=", True)]).ids
+        )
+        kept = [id_b for id_b in ids_b if id_b in active_ids]
+        dropped = [id_b for id_b in ids_b if id_b not in active_ids]
+        if dropped:
+            _logger.warning(
+                "Compañías B inactivas o inexistentes sacadas del mapeo con A=%s: %s",
+                id_a,
+                dropped,
+            )
+            changed = True
+        if kept:
+            result.append(dict(mapping, b=kept if b_is_list else kept[0]))
+
+    if isinstance(company_mapping, (list, tuple)):
+        stored = result
+    else:
+        stored = result[0] if result else {}
+    # A mapping left without B is discarded and the parameter is not rewritten
+    # with it, so the stored value never holds an empty B.
+    if changed and result:
+        env["ir.config_parameter"].sudo().set_param(
+            "migration_19_end_multicompany", str(stored)
+        )
+    return stored
+
+
 def create_mapping(cr):
     company_mapping = {}
     env = util.env(cr)
@@ -5316,6 +5374,9 @@ def migrate(cr, version):
 
     if not company_mapping:
         _logger.info("No company mapping found, skipping migration")
+
+    if company_mapping:
+        company_mapping = drop_inactive_branch_companies(env, company_mapping)
 
     if company_mapping and not isinstance(company_mapping, (list, tuple)):
         company_mapping = [company_mapping]
