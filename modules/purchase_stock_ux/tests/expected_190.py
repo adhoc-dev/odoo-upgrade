@@ -41,7 +41,7 @@ EXPECTED = {
     #   'to receive' -> in ('pending', 'partial')
     #   'received'   -> 'full'
     #   'no'         -> vacío (False)
-    # Siembra: purchase_stock_ux/180_190/020-delivery_status_filters.py.
+    # Siembra (favoritos y exportacion): purchase_stock_ux/180_190/020-delivery_status_filters.py.
     "ir.filters": {
         # Rama 'to receive', el caso del favorito de tomalino. Parte de
         # ('delivery_status', '=', 'to receive'); si queda el valor viejo, el
@@ -68,6 +68,27 @@ EXPECTED = {
         # 18 con un valor válido en 19. Si cambia, el script tradujo un valor nuevo.
         ref("upgrade_prepare_demo.filter_po_receipt_pending"): {
             "domain": "[('receipt_status', '=', 'pending')]",
+        },
+        # Rama 'no' junto a otro valor. Parte de in ['no', 'received'] sobre la
+        # orden; si falta el False, se pierden las ordenes sin recepcion.
+        ref("upgrade_prepare_demo.filter_po_delivery_no_or_received"): {
+            "domain": "[('receipt_status', 'in', [False, 'full'])]",
+        },
+        # Agrupado por el campo. Si el group_by sigue con delivery_status, el
+        # favorito falla al abrirlo en 19.
+        ref("upgrade_prepare_demo.filter_pol_delivery_group_by"): {
+            "context": "{'group_by': ['receipt_status']}",
+        },
+    },
+    "ir.exports.line": {
+        # Columna directa sobre la orden. Si sigue con delivery_status, la UL 919
+        # la quita de la plantilla.
+        ref("upgrade_prepare_demo.export_line_po_delivery_status"): {
+            "name": "receipt_status",
+        },
+        # El campo de la linea por camino. Si no cambia, el camino no se resolvio.
+        ref("upgrade_prepare_demo.export_line_pol_delivery_status"): {
+            "name": "order_line/receipt_status",
         },
     },
 }
