@@ -1,8 +1,4 @@
-import logging
-
-from oba import log_message, should_run_pre_odoo
-
-_logger = logging.getLogger(__name__)
+from oba import rename_modules, should_run_pre_odoo
 
 # Modulos nuestros que tienen un homonimo en Odoo: l10n_ar_stock desde 19.0 y
 # l10n_uy_edi_stock ya desde 18.0 (en 19.0 los nuestros se renombraron a `_ux`). Si la base
@@ -26,34 +22,4 @@ def migrate(cr, version):
     # Only on the first hop: a base that already went through Odoo comes back renamed
     if not should_run_pre_odoo(cr, first_target=19, last_target=19, position="first"):
         return
-    for old, new in MODULE_RENAMES:
-        # Odoo already renamed ours on an earlier hop: the real-name row is its own module
-        cr.execute("SELECT 1 FROM ir_module_module WHERE name = %s", (new,))
-        if cr.fetchone():
-            cr.execute("SELECT 1 FROM ir_module_module WHERE name = %s AND state = 'installed'", (old,))
-            if cr.fetchone():
-                log_message(
-                    cr,
-                    "%s ya existe y %s está instalado: no se renombró. Revisar si %s es el de Odoo o el nuestro."
-                    % (new, old, old),
-                    "warning",
-                    module=old,
-                )
-            else:
-                _logger.info("Module %s already exists, %s is left as is", new, old)
-            continue
-        _logger.info("Renaming module %s to %s", old, new)
-        cr.execute("UPDATE ir_module_module SET name = %s WHERE name = %s", (new, old))
-        cr.execute(
-            """
-            UPDATE ir_model_data
-               SET name = %s
-             WHERE name = %s AND module = 'base' AND model = 'ir.module.module'
-            """,
-            ("module_%s" % new, "module_%s" % old),
-        )
-        cr.execute("UPDATE ir_model_data SET module = %s WHERE module = %s", (new, old))
-        cr.execute(
-            "UPDATE ir_module_module_dependency SET name = %s WHERE name = %s",
-            (new, old),
-        )
+    rename_modules(cr, MODULE_RENAMES)

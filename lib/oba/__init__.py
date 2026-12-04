@@ -11,6 +11,7 @@ Import from the package, not from the modules inside it:
 from .customer_note import add_customer_note
 from .gates import create_backup, should_back_up, should_run, should_run_pre_odoo
 from .jump import jump_versions
+from .module_renames import rename_modules
 from .output import (
     ASSIGNED_TECHNICIAN,
     ASSIGNED_TECHNICIAN_PARTNER,
@@ -38,6 +39,7 @@ __all__ = [
     "jump_versions",
     "log_message",
     "reattribute_field_xmlids",
+    "rename_modules",
     "request_context",
     "set_breaks",
     "set_result",
