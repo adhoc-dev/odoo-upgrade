@@ -24,6 +24,7 @@ from .output import (
 )
 from .request_context import request_context
 from .timing import timed
+from .xmlids import reattribute_field_xmlids
 
 __all__ = [
     "ASSIGNED_TECHNICIAN",
@@ -36,6 +37,7 @@ __all__ = [
     "create_record_provider",
     "jump_versions",
     "log_message",
+    "reattribute_field_xmlids",
     "request_context",
     "set_breaks",
     "set_result",
