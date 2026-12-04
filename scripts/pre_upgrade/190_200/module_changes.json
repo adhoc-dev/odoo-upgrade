@@ -9,7 +9,8 @@
         ["stock_free_quantity", "stock_ux"]
     ],
     "renamed_modules": [
-        ["product_catalog_aeroo_report", "product_catalog_report"]
+        ["product_catalog_aeroo_report", "product_catalog_report"],
+        ["account_direct_debit_custom", "account_direct_debit_ux"]
     ],
     "renamed_xmlids": [
         [
