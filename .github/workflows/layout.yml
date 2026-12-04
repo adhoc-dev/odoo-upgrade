@@ -67,6 +67,14 @@ jobs:
           gh api -X POST "repos/${{ github.repository }}/statuses/${{ github.event.pull_request.head.sha }}" \
             -f state="$STATE" -f context=mergebot/timed-scripts
 
+  codeowners-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Fails if a CODEOWNERS edit stops guarding lib/ or the checks engine
+      - name: The ci/codeowners check and the paths it guards
+        run: node --test .github/scripts/codeowners-check.test.js
+
   branch-name:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest

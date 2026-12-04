@@ -1,0 +1,38 @@
+name: Aprobación de los dueños
+
+# Publishes the ci/codeowners status for the mergebot: a PR only merges when an owner
+# in .github/CODEOWNERS of every file it touches with an owner approved its review.
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: write
+
+concurrency:
+  group: codeowners-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: dueños de las rutas
+    if: github.repository_owner == 'ingadhoc'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      # Script and CODEOWNERS come from the default branch: a PR is not judged by its own version.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: .github
+          persist-credentials: false
+      - uses: actions/github-script@v9
+        with:
+          script: |
+            const { run } = require('./.github/scripts/codeowners-check.js');
+            await run({ github, context, core });

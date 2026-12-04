@@ -1,0 +1,6 @@
+# Owners of the upgrade library and the declarative checks engine: the upgrade team.
+# GitHub does not enforce this file on our plan: .github/workflows/codeowners.yml reads it
+# and publishes ci/codeowners. A file without owner here needs no approval.
+
+/lib/ @cos-adhoc @JoelZilli @nicomacr
+/tests/post_odu/ @cos-adhoc @JoelZilli @nicomacr
