@@ -26,7 +26,7 @@ def _check_xml(self):
             return type(self)._upgrade_original_check_xml(self)
     except Exception as e:
         type(self)._upgrade_delayed_view_ids.update(self.ids)
-        _logger.warning("Delaying view check for view(s) %s: %s", self.ids, e)
+        _logger.info("Delaying view check for view(s) %s: %s", self.ids, e)
 
 
 @timed
