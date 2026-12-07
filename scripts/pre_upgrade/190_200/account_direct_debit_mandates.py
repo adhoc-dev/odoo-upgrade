@@ -36,6 +36,7 @@ def migrate(cr, version):
             UPDATE %(table)s
                SET name = COALESCE(name, 'DD-' || id),
                    start_date = COALESCE(start_date, create_date::date)
+             WHERE name IS NULL OR start_date IS NULL
             """,
             table=SQL.identifier(TABLE),
         )
@@ -43,6 +44,8 @@ def migrate(cr, version):
     _fill_mandate_type(cr)
     _fill_company(cr)
     _trust_mandate_bank_accounts(cr)
+    # Shows dd_count, a field 20 drops: until the end of the -u it breaks the partner views that inherit it
+    util.remove_view(cr, "account_direct_debit_ux.account_sdd_res_partner_view")
 
     util.force_install_module(cr, "account_direct_debit")
 
