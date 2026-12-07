@@ -75,4 +75,5 @@ def run(cr, partner_fields):
             "partner_state: %s configuration lines lost their field in the upgrade: %s"
             % (len(lost), [line["campo"] for line in lost]),
             "warning",
+            module="partner_state",
         )
