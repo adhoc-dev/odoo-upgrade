@@ -46,6 +46,7 @@ def _failing_lines(rule, product):
     eval_context.update({"cost": cost, "lines": values})
     failing = []
     for line in rule.item_ids:
+        error = False
         value = cost * (line.percentage_amount / 100.0) + line.fixed_amount
         if line.expr:
             try:
@@ -57,15 +58,17 @@ def _failing_lines(rule, product):
                 if isinstance(res, (int, float)):
                     value += res
             except Exception as e:
+                error = str(e)
                 failing.append(
                     {
                         "regla": rule.name,
                         "linea": line.name,
                         "expresion": line.expr,
-                        "error": str(e)[:200],
+                        "error": error[:200],
                     }
                 )
-        values[line.name] = value
+        # As compute_rule: a later line that reads this one gets the error, not a number
+        values[line.name] = error or value
         if line.add_to_cost:
             cost += value
     return failing
