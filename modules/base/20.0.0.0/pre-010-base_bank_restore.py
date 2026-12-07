@@ -2,12 +2,15 @@ import logging
 
 from odoo.upgrade import util
 
+from oba import timed
+
 _logger = logging.getLogger(__name__)
 
 # Backed up by scripts/pre_odoo/190_200/020-backup_res_bank.py.
 BANK_TABLE = "res_bank_bu"
 
 
+@timed
 def migrate(cr, version):
     """Run the scripts of base_bank when it is installed in this upgrade.
 

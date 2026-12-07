@@ -2,7 +2,7 @@ import logging
 
 from odoo.tools import SQL
 from odoo.upgrade import util
-from oba import add_customer_note, domain_missing_fields, fix_domain_operators
+from oba import add_customer_note, domain_missing_fields, fix_domain_operators, timed
 
 _logger = logging.getLogger(__name__)
 
@@ -13,6 +13,7 @@ DOMAIN_MODEL = "account.move.line"
 SAMPLE_SIZE = 50
 
 
+@timed
 def migrate(cr, version):
     """Make the saved domains of the interest rules work in Odoo 20.
 

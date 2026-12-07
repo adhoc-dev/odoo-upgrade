@@ -1,8 +1,11 @@
 import logging
 
+from oba import timed
+
 _logger = logging.getLogger(__name__)
 
 
+@timed
 def migrate(cr, version):
     # Up to 19 the user form could add unrestricted cashboxes to "Allowed Cashbox". In 20 the
     # users are set only from a restricted cashbox, and unticking "Restrict Users" clears them:

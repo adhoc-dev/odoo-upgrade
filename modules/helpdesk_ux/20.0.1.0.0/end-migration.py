@@ -2,7 +2,7 @@ import logging
 
 from odoo.tools import SQL
 from odoo.upgrade import util
-from oba import add_customer_note
+from oba import add_customer_note, timed
 
 _logger = logging.getLogger(__name__)
 
@@ -10,6 +10,7 @@ _logger = logging.getLogger(__name__)
 RATING_MARKERS = ["%_rating_get_access_token%", "%/rate/%"]
 
 
+@timed
 def migrate(cr, version):
     # In 20 a stage sends its own rating request ("Ask for Ratings"). Up to 19 it travelled inside
     # the stage email template. If the jump leaves both on, the customer gets two surveys: list

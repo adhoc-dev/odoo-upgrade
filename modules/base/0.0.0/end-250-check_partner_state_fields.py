@@ -13,7 +13,7 @@ import logging
 
 from odoo.tools import SQL
 from odoo.upgrade import util
-from oba import add_customer_note, log_message, should_run
+from oba import add_customer_note, log_message, should_run, timed
 
 _logger = logging.getLogger(__name__)
 
@@ -21,6 +21,7 @@ BACKUP_TABLE = "res_partner_state_field_bu"
 FIRST_TARGET_VERSION = 20
 
 
+@timed
 def migrate(cr, version):
     if not should_run(cr, version, FIRST_TARGET_VERSION, modules=["partner_state"]):
         return

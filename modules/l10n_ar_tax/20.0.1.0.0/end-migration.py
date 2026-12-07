@@ -2,11 +2,14 @@ import logging
 
 from odoo.upgrade import util
 
+from oba import timed
+
 _logger = logging.getLogger(__name__)
 
 OLD_MODEL = "l10n_ar.payment.withholding"
 
 
+@timed
 def migrate(cr, version):
     """Remove the 19 withholding lines model, which the post-migration already moved to 20.
 

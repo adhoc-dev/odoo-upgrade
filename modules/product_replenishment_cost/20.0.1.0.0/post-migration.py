@@ -19,7 +19,7 @@ import logging
 from odoo.tools.safe_eval import safe_eval
 from odoo.upgrade import util
 
-from oba import add_customer_note
+from oba import add_customer_note, timed
 
 _logger = logging.getLogger(__name__)
 
@@ -71,6 +71,7 @@ def _failing_lines(rule, product):
     return failing
 
 
+@timed
 def migrate(cr, version):
     env = util.env(cr)
     rules = env["product.replenishment_cost.rule"].search([("item_ids.expr", "!=", False)])

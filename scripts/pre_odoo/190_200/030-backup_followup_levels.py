@@ -1,6 +1,6 @@
 import logging
 
-from oba import create_backup, should_back_up
+from oba import create_backup, should_back_up, timed
 
 _logger = logging.getLogger(__name__)
 
@@ -12,6 +12,7 @@ LAST_TARGET_VERSION = 20
 USED_DAYS = 180
 
 
+@timed
 def migrate(cr, version):
     """Back up the follow-up levels, with what 20.0 drops from them, before the database is sent to Odoo.
 

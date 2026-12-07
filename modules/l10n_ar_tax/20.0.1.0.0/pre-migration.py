@@ -3,11 +3,12 @@ import logging
 from odoo.tools import SQL
 from odoo.upgrade import util
 
-from oba import log_message
+from oba import log_message, timed
 
 _logger = logging.getLogger(__name__)
 
 
+@timed
 def migrate(cr, version):
     """Copy the jurisdiction and the withholding sequence of the AR taxes to their tax group.
 

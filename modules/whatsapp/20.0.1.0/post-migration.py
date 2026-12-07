@@ -4,7 +4,7 @@ from odoo.exceptions import UserError
 from odoo.tools import SQL
 from odoo.upgrade import util
 
-from oba import log_message
+from oba import log_message, timed
 
 _logger = logging.getLogger(__name__)
 
@@ -13,6 +13,7 @@ _logger = logging.getLogger(__name__)
 BACKUP_TABLE = "whatsapp_template_phone_field_bu"
 
 
+@timed
 def migrate(cr, version):
     """Las plantillas de WhatsApp que vienen de 19 siguen mandando a su phone_field.
 

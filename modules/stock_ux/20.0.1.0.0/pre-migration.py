@@ -2,6 +2,8 @@ import logging
 
 from odoo.upgrade import util
 
+from oba import timed
+
 _logger = logging.getLogger(__name__)
 
 REMOVED_FIELDS = [
@@ -11,6 +13,7 @@ REMOVED_FIELDS = [
 ]
 
 
+@timed
 def migrate(cr, version):
     """In 20.0 stock_ux no longer defines these fields. Without this, the favorites,
     saved exports and saved domains that use them fail after the upgrade.

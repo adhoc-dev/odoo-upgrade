@@ -3,9 +3,12 @@ import logging
 from odoo import SUPERUSER_ID
 from odoo.tools import SQL
 
+from oba import timed
+
 _logger = logging.getLogger(__name__)
 
 
+@timed
 def migrate(cr, version):
     # Up to 19 the module fixed the vendor of the replenishment rules that Odoo creates on its
     # own (OdooBot, manual trigger). In 20 the rule follows the main vendor of the product while

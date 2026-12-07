@@ -1,6 +1,6 @@
 import logging
 
-from oba import create_backup, should_back_up
+from oba import create_backup, should_back_up, timed
 
 _logger = logging.getLogger(__name__)
 
@@ -9,6 +9,7 @@ BACKUP_TABLE = "l10n_cl_edi_send_dte_cron_bu"
 TARGET_VERSION = 20
 
 
+@timed
 def migrate(cr, version):
     """Back up the cron that sends the pending DTEs to the SII.
 

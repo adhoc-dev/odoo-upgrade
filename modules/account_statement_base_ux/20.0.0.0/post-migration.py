@@ -3,11 +3,12 @@ import logging
 from odoo.tools import SQL
 from odoo.upgrade import util
 
-from oba import log_message
+from oba import log_message, timed
 
 _logger = logging.getLogger(__name__)
 
 
+@timed
 def migrate(cr, version):
     """Move the payment tolerance of the reconcile models to the native one of 20.
 

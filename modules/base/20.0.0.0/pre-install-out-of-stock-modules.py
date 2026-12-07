@@ -21,6 +21,8 @@ import logging
 
 from odoo.upgrade import util
 
+from oba import timed
+
 _logger = logging.getLogger(__name__)
 
 REASON = "the shop ships with it from 20.0 (task 78510)"
@@ -36,6 +38,7 @@ TO_INSTALL = [
 ]
 
 
+@timed
 def migrate(cr, version):
     for module, needs in TO_INSTALL:
         if not util.modules_installed(cr, *needs):

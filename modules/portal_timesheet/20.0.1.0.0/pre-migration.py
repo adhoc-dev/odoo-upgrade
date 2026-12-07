@@ -2,6 +2,8 @@ import logging
 
 from odoo.upgrade import util
 
+from oba import timed
+
 _logger = logging.getLogger(__name__)
 
 XMLIDS = [
@@ -17,6 +19,7 @@ REMOVED_XMLIDS = [
 ]
 
 
+@timed
 def migrate(cr, version):
     """Let the -u load these two records from security/ir.access.csv, and drop the old ACLs.
 
