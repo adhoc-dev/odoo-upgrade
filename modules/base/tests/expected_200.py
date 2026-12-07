@@ -58,14 +58,16 @@
 #   compania que solo uso niveles manuales             -> interruptor apagado,
 #                                                         niveles sin cambios
 #   sucursal reclamada con los niveles de la matriz    -> interruptor de la matriz
+#     factura en cuotas, en un nivel manual de la      -> ultimo recordatorio = primer
+#     matriz                                              vencimiento + dias del nivel
 #
-# Los siembra tests/pre_odu/account_followup/190_200/010-followup_levels.py. Lo
-# que el script hace sobre registros sin xmlid queda afuera, y lo prueba el banco
-# local del PR: los niveles copiados a la sucursal, sus apuntes en el nivel copiado
-# y la fecha del ultimo recordatorio automatico de las facturas (una fecha que sale
-# del vencimiento mas los dias del nivel, que el expected no sabe escribir). El uso
-# en 180 dias sale de una factura sembrada hace 20 dias: el caso vale mientras la
-# base de origen se siembre de nuevo antes de cada pase.
+# Los siembra tests/pre_odu/account_followup/190_200/010-followup_levels.py. La
+# factura en cuotas cubre a la vez la copia de los niveles a la sucursal, el paso
+# de sus apuntes al nivel copiado y la fecha: el script solo la completa si el
+# nivel es de la misma compania que el apunte. Tiene fechas fijas para que la
+# fecha se pueda declarar. El uso en 180 dias sale de una factura sembrada hace
+# 20 dias: el caso vale mientras la base de origen se siembre de nuevo antes de
+# cada pase.
 #
 # Solo se declara el estado esperado DESPUES del -u (ADR 0007): la base que
 # recibimos se da por buena.
@@ -278,6 +280,15 @@ EXPECTED = {
         ref("upgrade_prepare_demo.followup_manual_mail"): {
             "send_email": True,
             "create_activity": False,
+        },
+    },
+    "account.move": {
+        # Factura de la sucursal en dos cuotas, que vencen el 15/01 y el 14/02, en
+        # el nivel manual de 12 dias de la matriz. Vacia: el script no copio los
+        # niveles a la sucursal o no paso sus apuntes al nivel copiado. 2026-02-26:
+        # tomo la ultima cuota y no la primera.
+        ref("upgrade_prepare_demo.followup_invoice_branch_installments"): {
+            "last_auto_reminder": "2026-01-27",
         },
     },
     "product.template": {
