@@ -140,6 +140,32 @@ EXPECTED = {
 - El idioma tiene que estar **activo** en la base: si no, el ORM leería el campo
   en `en_US` y el assert compararía otra cosa. También es FAIL de lo declarado.
 
+## Un registro sin xmlid: el campo se declara `m2o.campo`
+
+Lo que crea un script no tiene xmlid. Se llega desde un registro que sí lo
+tiene, por un many2one:
+
+```python
+EXPECTED = {
+    "account.journal": {
+        # El script le crea un Ledger con el nombre del grupo del libro diario.
+        ref("upgrade_prepare_demo.journal_book_group_sales"): {
+            "journal_group_id.name": "Upgrade case book group",
+        },
+    },
+}
+```
+
+- Cada tramo del camino tiene que ser many2one; otro tipo es FAIL de lo declarado.
+- Un many2one vacío en el camino es FAIL del dato.
+- Se combina con el idioma: `journal_group_id.name@es_AR`.
+
+## Fechas: se declaran como texto ISO
+
+Un campo `date` se declara `"2026-01-27"` y un `datetime`,
+`"2026-01-27 10:00:00"`: los expected no importan nada, así que el runner
+compara el texto.
+
 ## Anti-falso-verde (regla del runner, no de cada test)
 
 - ningún `expected_<ver>.py` descubierto ⇒ FAIL
