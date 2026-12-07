@@ -5,8 +5,9 @@ from odoo.upgrade import util
 
 _logger = logging.getLogger(__name__)
 
-# The other half: scripts/pre_odoo/190_200/010-module_renames.py renames account_direct_debit
-# to account_direct_debit_ux before the dump. Here our mandates become Odoo's.
+# The other half: scripts/pre_odoo/190_200/070-module_renames.py renames account_direct_debit
+# before the dump, and module_changes.json gives it the name account_direct_debit_ux. Here our
+# mandates become Odoo's.
 TABLE = "account_direct_debit_mandate"
 
 
