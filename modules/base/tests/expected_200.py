@@ -349,17 +349,28 @@ EXPECTED = {
         },
     },
     # base/0.0.0/end-220-journal_book_groups_to_ledgers.py: pasa los grupos del
-    # libro diario a Ledgers (siembra en
+    # libro diario a Ledgers, con lo que respaldo antes del pase
+    # scripts/pre_odoo/190_200/020-backup_journal_book_groups.py (siembra en
     # tests/pre_odu/account_journal_book_report/190_200/010-book_group_cases.py).
-    # Fuera de este check: que un diario con grupo reciba su Ledger nuevo, con o
-    # sin sufijo. El Ledger lo crea el script, sin xmlid, y no hay ref() que lo
-    # declare.
+    # El Ledger nuevo no tiene xmlid: se lee desde el diario.
     "account.journal": {
         # Preservacion: el diario no tenia grupo del libro diario. Si queda con
         # un Ledger, el script se lo asigno sin grupo, o el pase a Odoo le dio
         # el Ledger sembrado que lo excluia.
         ref("upgrade_prepare_demo.journal_book_group_none"): {
             "journal_group_id": None,
+        },
+        # Grupo propio: recibe un Ledger nuevo con el nombre del grupo. Si esta
+        # vacio, el script no corrio o no leyo el respaldo, y el libro diario
+        # deja de resumir el diario por mes.
+        ref("upgrade_prepare_demo.journal_book_group_sales"): {
+            "journal_group_id.name": "Upgrade case book group",
+        },
+        # El grupo se llama como un Ledger que ya existia: recibe uno nuevo, con
+        # sufijo. Sin sufijo, el script lo sumo a la contabilidad paralela del
+        # Ledger del cliente.
+        ref("upgrade_prepare_demo.journal_book_group_clash"): {
+            "journal_group_id.name": "Upgrade case ledger clash (Libro diario)",
         },
     },
     "account.journal.group": {
