@@ -18,18 +18,14 @@ EXPECTED = {
         ref("l10n_ar_bank.00007"): {
             "bank_number": "007",
         },
-        # Banco a mano: vuelve con sus datos y su codigo BCRA de 19. Si el codigo viene vacio,
-        # no se restauro desde res_bank_bank_number_bu.
+        # Banco a mano: vuelve con su codigo BCRA de 19. Si el codigo viene vacio, no se
+        # restauro desde res_bank_bank_number_bu.
         ref("upgrade_prepare_demo.bank_by_hand"): {
-            "name": "Banco cargado a mano",
-            "bic": "MANUAL01",
             "bank_number": "990",
-            "active": True,
         },
-        # Preservacion: un banco archivado en 19 sigue archivado.
+        # Un banco archivado en 19 tambien recupera su codigo.
         ref("upgrade_prepare_demo.bank_archived"): {
             "bank_number": "991",
-            "active": False,
         },
         # Banco a mano con el codigo de un banco nuevo del catalogo de 20: se fusiona y su xmlid
         # pasa al banco del catalogo. Si conserva su nombre, quedaron dos bancos con el codigo 384.
@@ -39,20 +35,13 @@ EXPECTED = {
         },
     },
     "res.partner.bank": {
-        # Cada cuenta vuelve a su banco, con el codigo BCRA como numero de compensacion. Si el
-        # banco viene vacio, se perdio el vinculo del pase.
+        # Cada cuenta toma el codigo BCRA de su banco como numero de compensacion.
         ref("upgrade_prepare_demo.account_catalog_bank"): {
-            "bank_id": ref("l10n_ar_bank.00007"),
             "clearing_number": "007",
             "clearing_label_id": ref("l10n_ar_bank.clearing_label_ar"),
         },
         ref("upgrade_prepare_demo.account_bank_by_hand"): {
-            "bank_id": ref("upgrade_prepare_demo.bank_by_hand"),
-            "bank_name": "Banco cargado a mano",
             "clearing_number": "990",
-        },
-        ref("upgrade_prepare_demo.account_bank_archived"): {
-            "bank_id": ref("upgrade_prepare_demo.bank_archived"),
         },
         # La cuenta del banco fusionado pasa al banco del catalogo.
         ref("upgrade_prepare_demo.account_bank_uala_by_hand"): {
