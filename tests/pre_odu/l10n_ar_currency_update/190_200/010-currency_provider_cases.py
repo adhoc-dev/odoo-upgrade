@@ -17,7 +17,7 @@ CASES = [
     # Rama 'afip' -> 'arca', con % y recargo para verificar que se conservan.
     ("company_currency_afip", "AR", "afip", 0.05, 1.5),
     # Preservacion: otro proveedor, el script no lo toca.
-    ("company_currency_ecb", "UY", "ecb", 0.0, 0.0),
+    ("company_currency_ecb", "AR", "ecb", 0.0, 0.0),
 ]
 
 
@@ -39,7 +39,8 @@ def migrate(env):
             "values": {
                 "name": "Cotizacion declarativa %s" % provider,
                 "country_id": country.id,
-                "currency_id": env.ref("base.main_company").currency_id.id,
+                # saas_client_account rejects a currency other than the country's one
+                "currency_id": country.currency_id.id,
                 "currency_provider": provider,
                 "currency_interval_unit": "daily",
                 "rate_perc": rate_perc,
