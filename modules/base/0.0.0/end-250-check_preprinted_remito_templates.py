@@ -178,7 +178,7 @@ def _report(cr, env, failed):
         "Plantillas del remito preimpreso que no funcionan en esta versión (vistas %s): se creó una tarea "
         "para adaptarlas." % ", ".join(str(view_id) for view_id, _types, _error in failed),
         "warning",
-        module=MODULE,
+        module="l10n_ar_preprinted_template",
     )
     create_record_provider(
         cr,
