@@ -2,7 +2,7 @@ import logging
 
 _logger = logging.getLogger(__name__)
 
-# Caso de scripts/pre_odoo/190_200/020-followup_report_residual_column.py, que antes del pase
+# Caso de scripts/pre_odoo/190_200/040-drop_followup_amount_residual_column.py, que antes del pase
 # borra del reporte de seguimiento la columna de importe residual sin xmlid. Lo verifica
 # account_reports/tests/expected_200.py.
 #
