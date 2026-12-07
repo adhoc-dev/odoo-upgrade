@@ -159,6 +159,18 @@ def _check_field(record, field, want, key, xmlid):
     except ValueError as exc:
         raise _DeclError(str(exc))
 
+    # 'm2o.campo': el campo del registro al que apunta el many2one, que puede no
+    # tener xmlid (lo creó el script). Un many2one vacío es FAIL del dato.
+    *path, fname = fname.split(".")
+    for step in path:
+        if record._fields[step].type != "many2one":
+            raise _DeclError(
+                "%s: %s: %s: %s no es many2one, y un camino solo cruza many2one"
+                % (key, xmlid, field, step))
+        if not record[step]:
+            return "%s: %s: %s esperaba %r, pero %s está vacío" % (key, xmlid, field, want, step)
+        record = record[step]
+
     fdef = record._fields[fname]  # KeyError de un typo: lo agarra el llamador
     if lang:
         # Un idioma inactivo, o un campo que no se traduce, se leería en en_US
@@ -191,6 +203,9 @@ def _check_field(record, field, want, key, xmlid):
                 "%s: %s: %s no es relacional (%s) — ref() del lado del valor "
                 "solo aplica a m2o/o2m/m2m" % (key, xmlid, field, fdef.type))
         got = _norm(record[fname])
+        # Una fecha se declara como texto ISO: los expected no importan nada.
+        if fdef.type in ("date", "datetime") and got is not None:
+            got = fdef.to_string(got)
         if got == _norm(want):
             return None
         return "%s: %s: %s esperaba %r, obtuvo %r" % (key, xmlid, field, want, got)
