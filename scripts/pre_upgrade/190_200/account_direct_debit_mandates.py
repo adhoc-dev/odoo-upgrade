@@ -42,6 +42,7 @@ def migrate(cr, version):
     )
     _fill_mandate_type(cr)
     _fill_company(cr)
+    _trust_mandate_bank_accounts(cr)
 
     util.force_install_module(cr, "account_direct_debit")
 
@@ -106,3 +107,25 @@ def _fill_company(cr):
     cr.execute(SQL("SELECT array_agg(id) FROM %(table)s WHERE company_id IS NULL", table=SQL.identifier(TABLE)))
     if missing := cr.fetchone()[0]:
         _logger.warning("Direct debit mandates without company, Odoo requires one: %s", missing)
+
+
+def _trust_mandate_bank_accounts(cr):
+    """In 20 validating a mandate asks for a trusted account.
+
+    Only the mandate accounts: trusting every account would also lift Odoo's check on paying vendors.
+    """
+    # Added by l10n_ar_account_direct_debit in 19
+    if not util.column_exists(cr, TABLE, "partner_bank_id"):
+        return
+    cr.execute(
+        SQL(
+            """
+            UPDATE res_partner_bank
+               SET allow_out_payment = TRUE
+             WHERE NOT COALESCE(allow_out_payment, FALSE)
+               AND id IN (SELECT partner_bank_id FROM %(table)s WHERE partner_bank_id IS NOT NULL)
+            """,
+            table=SQL.identifier(TABLE),
+        )
+    )
+    _logger.info("Trusted %s bank accounts of direct debit mandates", cr.rowcount)
