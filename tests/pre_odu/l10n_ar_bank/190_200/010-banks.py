@@ -4,8 +4,8 @@ _logger = logging.getLogger(__name__)
 
 # Casos de los bancos en el salto a 20, que saca res.bank de base. Los respalda
 # scripts/pre_odoo/190_200/020-backup_res_bank.py y los restauran los post-migration de
-# base_bank, l10n_latam_check_ux y l10n_ar_bank. Los verifica
-# modules/l10n_ar_bank/tests/expected_200.py.
+# base_bank, l10n_latam_check_ux y l10n_ar_bank. Los verifica el
+# tests/expected_200.py de cada uno de esos modulos.
 #
 # POR QUE HAY QUE SEMBRAR: el catalogo de l10n_ar_bank ya esta en la base canonica, pero no
 # un banco cargado a mano, uno archivado ni uno a mano que el catalogo de 20 trae como banco
