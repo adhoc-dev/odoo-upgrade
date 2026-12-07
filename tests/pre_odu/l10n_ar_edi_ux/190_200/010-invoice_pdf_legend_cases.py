@@ -35,7 +35,8 @@ def migrate(env):
             "values": {
                 "name": "Leyenda declarativa %s" % name,
                 "country_id": country.id,
-                "currency_id": env.ref("base.main_company").currency_id.id,
+                # saas_client_account rejects a currency other than the country's one
+                "currency_id": country.currency_id.id,
                 "l10n_ar_invoice_pdf_legend_ux": legend,
                 "l10n_ar_show_withholding_legend": withholding_legend,
             },
