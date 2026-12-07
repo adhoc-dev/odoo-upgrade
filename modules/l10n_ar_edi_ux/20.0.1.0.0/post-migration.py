@@ -3,7 +3,7 @@ import logging
 from odoo.tools import SQL
 from odoo.upgrade import util
 
-from oba import timed
+from oba import log_message, timed
 
 _logger = logging.getLogger(__name__)
 
@@ -16,6 +16,7 @@ ACTIVITY_BACKUP_TABLE = "res_partner_arca_activity_bu"
 def migrate(cr, version):
     _logger.info("Running post-migration for l10n_ar_edi_ux %s", version)
     _move_invoice_pdf_legend(cr)
+    _warn_branches_without_country(cr)
     _restore_partner_activities(cr)
 
 
@@ -45,6 +46,35 @@ def _move_invoice_pdf_legend(cr):
         )
     )
     _logger.info("Companies whose invoice PDF legend was moved to the native field: %s", cr.rowcount)
+
+
+def _warn_branches_without_country(cr):
+    """List the branches with a legend and no country of their own.
+
+    In 19 our backport took the country of the parent company; in 20 l10n_ar_edi clears the legend of a
+    company whose own country is not Argentina. Their country is not guessed.
+    """
+    cr.execute(
+        SQL(
+            """
+            SELECT array_agg(c.name ORDER BY c.id)
+              FROM res_company c
+              JOIN res_partner p ON p.id = c.partner_id
+             WHERE c.parent_id IS NOT NULL
+               AND p.country_id IS NULL
+               AND c.l10n_ar_invoice_pdf_legend IS NOT NULL
+            """
+        )
+    )
+    names = cr.fetchone()[0]
+    if names:
+        log_message(
+            cr,
+            "Branches with an invoice PDF legend and no country: in 20 the legend needs the branch's own "
+            "country to be Argentina, set it or Odoo clears the legend: %s" % ", ".join(names),
+            "warning",
+            module="l10n_ar_edi_ux",
+        )
 
 
 def _restore_partner_activities(cr):
