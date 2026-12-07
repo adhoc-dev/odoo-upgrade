@@ -1,5 +1,5 @@
 import logging
-from datetime import timedelta
+from datetime import date, timedelta
 
 from odoo import fields
 
@@ -16,8 +16,17 @@ _logger = logging.getLogger(__name__)
 #   - a branch of the main company without levels, with an open invoice on a level of its parent;
 #   - a company that only used manual levels: another branch, with its own level and invoice
 #     (a new company that is not a branch has no chart of accounts to invoice with);
-#   - in the main company, a manual level that sends an SMS and one that only creates an activity.
+#   - in the main company, a manual level that sends an SMS and one that only creates an activity;
+#   - in the first branch, an invoice in two installments on a manual level of its parent, with
+#     fixed dates, so the check can declare the last_auto_reminder the script gives it: the lowest
+#     due date plus the days of the level copied to the branch. Not like the other invoices: in
+#     the runbot pass the script set that date on 1 of the 3, so the pass sets it on some (which
+#     ones is not verified), and a date set by the pass is kept.
 # The delays (-11, 11 to 14) are not in the demo: they are unique per company.
+
+# Fixed, unlike the other invoices: modules/base/tests/expected_200.py declares the date that
+# comes out of it.
+INSTALLMENTS_DATE = date(2026, 1, 5)
 
 
 def migrate(env):
@@ -160,6 +169,14 @@ def migrate(env):
         manual,
         env.ref("upgrade_prepare_demo.followup_manual_mail"),
     )
+    _invoice(
+        env,
+        "upgrade_prepare_demo.followup_invoice_branch_installments",
+        branch,
+        env.ref("upgrade_prepare_demo.followup_main_no_media"),
+        invoice_date=INSTALLMENTS_DATE,
+        payment_term=_two_installments(env),
+    )
 
 
 def _branch(env, parent, name, label, journal, journal_label, code):
@@ -205,29 +222,46 @@ def _branch(env, parent, name, label, journal, journal_label, code):
     return branch
 
 
-def _invoice(env, xmlid, company, level):
-    """An open invoice of 20 days ago with its receivable line on ``level``."""
+def _two_installments(env):
+    """A payment term of two installments, at 10 and 40 days."""
+    xmlid = "upgrade_prepare_demo.followup_term_two_installments"
+    return env.ref(xmlid, raise_if_not_found=False) or env["account.payment.term"]._load_records(
+        [
+            {
+                "xml_id": xmlid,
+                "values": {
+                    "name": "Dos cuotas (seguimiento)",
+                    "line_ids": [
+                        (0, 0, {"value": "percent", "value_amount": 50, "delay_type": "days_after", "nb_days": days})
+                        for days in (10, 40)
+                    ],
+                },
+                "noupdate": True,
+            }
+        ]
+    )
+
+
+def _invoice(env, xmlid, company, level, invoice_date=None, payment_term=None):
+    """An open invoice with its receivable lines on ``level``.
+
+    Of 20 days ago and due that day, or of ``invoice_date`` and due as ``payment_term`` says.
+    """
     if env.ref(xmlid, raise_if_not_found=False):
         return
-    date = fields.Date.context_today(env.user) - timedelta(days=20)
+    day = invoice_date or fields.Date.context_today(env.user) - timedelta(days=20)
     journal = env["account.journal"].search([("type", "=", "sale"), ("company_id", "=", company.id)], limit=1)
-    move = (
-        env["account.move"]
-        .with_company(company)
-        .create(
-            {
-                "move_type": "out_invoice",
-                "journal_id": journal.id,
-                "partner_id": env.ref("base.res_partner_2").id,
-                "invoice_date": date,
-                "invoice_date_due": date,
-                "invoice_payment_term_id": False,
-                "invoice_line_ids": [
-                    (0, 0, {"name": "Seguimiento", "quantity": 1, "price_unit": 100, "tax_ids": False})
-                ],
-            }
-        )
-    )
+    values = {
+        "move_type": "out_invoice",
+        "journal_id": journal.id,
+        "partner_id": env.ref("base.res_partner_2").id,
+        "invoice_date": day,
+        "invoice_payment_term_id": payment_term.id if payment_term else False,
+        "invoice_line_ids": [(0, 0, {"name": "Seguimiento", "quantity": 1, "price_unit": 100, "tax_ids": False})],
+    }
+    if not payment_term:
+        values["invoice_date_due"] = day
+    move = env["account.move"].with_company(company).create(values)
     move.action_post()
     if move.company_id != company:
         _logger.warning("%s ended up in company %s, not in %s", xmlid, move.company_id.name, company.name)

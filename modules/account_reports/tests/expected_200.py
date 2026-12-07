@@ -1,6 +1,6 @@
 """Reporte de seguimiento de pagos después del salto a 20.
 
-scripts/pre_odoo/190_200/020-followup_report_residual_column.py borra, antes del pase, la
+scripts/pre_odoo/190_200/040-drop_followup_amount_residual_column.py borra, antes del pase, la
 columna de importe residual sin xmlid que agregaba account_accountant_ux en 19. En 20 el
 reporte trae la suya (followup_report_amount_residual) y la columna pasa a ser única por
 reporte y etiqueta.
