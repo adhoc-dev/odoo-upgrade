@@ -7,6 +7,10 @@
 #   l10n_ar_bank/20.0.1.0.0/post-migration.py        codigo BCRA, y fusion con los bancos nuevos
 #                                                    del catalogo
 #
+# Este archivo verifica el de l10n_ar_bank. Los otros dos tienen el suyo, sobre la misma
+# siembra: modules/base_bank/tests/expected_200.py y
+# modules/l10n_latam_check_ux/tests/expected_200.py.
+#
 # Solo se declara el estado esperado DESPUES del -u (ADR 0007). La base llega preparada por
 # tests/pre_odu/l10n_ar_bank/190_200/010-banks.py. Que los xmlids upgrade_prepare_demo.* de
 # los bancos resuelvan ya prueba que se restauraron: el pase de Odoo los borra con el modelo.
@@ -47,13 +51,6 @@ EXPECTED = {
         ref("upgrade_prepare_demo.account_bank_uala_by_hand"): {
             "bank_id": ref("l10n_ar_bank.00384"),
             "clearing_number": "384",
-        },
-    },
-    "l10n_latam.check": {
-        # Cheque de terceros con banco y sin cuenta: vuelve al banco de 19. Si viene vacio, el
-        # banco del cheque se perdio con res.bank.
-        ref("upgrade_prepare_demo.check_bank_without_account"): {
-            "bank_id": ref("upgrade_prepare_demo.bank_by_hand"),
         },
     },
 }
