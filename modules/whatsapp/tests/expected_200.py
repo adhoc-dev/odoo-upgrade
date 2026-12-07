@@ -10,7 +10,7 @@
 #   plantilla de 19 con un phone_field que no existe en 20 -> sin cambios, y se avisa
 #
 # El phone_field de 19 lo respalda scripts/pre_odoo/190_200/030-backup_whatsapp_template_phone_field.py
-# y lo repone modules/whatsapp/20.0.1.0/post-migration.py.
+# y lo repone modules/whatsapp/20.0.1.0/end-migration.py.
 #
 # Solo se declara el estado esperado DESPUÉS del -u (ADR 0007): la base que recibimos se
 # da por buena.
@@ -28,6 +28,14 @@ EXPECTED = {
         ref("whatsapp.whatsapp_template_discuss_channel_reviver"): {
             "use_default_recipient": False,
             "phone_field": "whatsapp_number",
+        },
+        # Plantilla de 19 sobre un modelo que carga después de whatsapp (account.move):
+        # la de data de whatsapp_account, que en 19 manda a `partner_id.phone` y en 20
+        # viene sin phone_field. Si el script valida el campo antes de que account esté
+        # en el registry, la toma como inválida y la deja con el destinatario por defecto.
+        ref("whatsapp_account.whatsapp_template_invoice"): {
+            "use_default_recipient": False,
+            "phone_field": "partner_id.phone",
         },
     },
 }

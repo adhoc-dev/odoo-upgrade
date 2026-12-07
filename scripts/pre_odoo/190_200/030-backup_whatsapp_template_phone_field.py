@@ -4,7 +4,7 @@ from oba import create_backup, should_back_up, timed
 
 _logger = logging.getLogger(__name__)
 
-# La lee modules/whatsapp/20.0.1.0/post-migration.py, del otro lado del pase.
+# La lee modules/whatsapp/20.0.1.0/end-migration.py, del otro lado del pase.
 #
 # En 19 cada plantilla de WhatsApp manda al teléfono de su `phone_field`, que es
 # obligatorio. Odoo 20 suma `use_default_recipient`, que nace en True: con True el envío

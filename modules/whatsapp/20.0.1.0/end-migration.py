@@ -31,7 +31,7 @@ def migrate(cr, version):
     Se escribe por SQL: así no corren los compute ni el seguimiento del chatter. El
     campo se valida antes con el mismo método que usa Odoo.
     """
-    _logger.info("Running post-migration for version %s", version)
+    _logger.info("Running end-migration for version %s", version)
 
     if not util.table_exists(cr, BACKUP_TABLE):
         # Sin respaldo no se sabe qué phone_field tenía cada plantilla en 19. Se
@@ -65,6 +65,8 @@ def migrate(cr, version):
             SQL.identifier(BACKUP_TABLE),
         )
     )
+    # end- on purpose: whatsapp loads before account, sale, stock, point_of_sale and event,
+    # so in its post their template models are not in the registry yet.
     env = util.env(cr)
     valid_ids, invalid = [], []
     for template_id, name, model, phone_field in cr.fetchall():
