@@ -73,6 +73,7 @@ def migrate(cr, version):
                 cr,
                 "The account groups of %s were not turned into parent accounts: %s" % (company.name, e),
                 "error",
+                module="account",
             )
 
 
