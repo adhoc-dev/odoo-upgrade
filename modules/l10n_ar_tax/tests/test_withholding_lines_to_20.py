@@ -50,6 +50,7 @@ ARS, USD, EUR = 1, 2, 3
 COMPANY = 1
 TAX_IIBB, TAX_EARNINGS = 10, 11
 ACCOUNT_ENTRY, ACCOUNT_TAX = 100, 101
+MANUAL_LINE, BUNDLE_LINE = 1, 2
 
 
 class Cursor:
@@ -84,6 +85,7 @@ class WithholdingLinesCase(unittest.TestCase):
         self.cr = Cursor(self.conn.cursor())
         self.cr.execute(
             "DROP TABLE IF EXISTS res_currency, res_company, account_payment, account_move_line, "
+            "account_payment_method, account_payment_method_line, "
             "account_tax_repartition_line, l10n_ar_payment_withholding, account_payment_withholding_line, %s, %s"
             % (script.MAP_TABLE, OUTPUT)
         )
@@ -95,8 +97,10 @@ class WithholdingLinesCase(unittest.TestCase):
                 id integer PRIMARY KEY, company_id integer, currency_id integer, move_id integer,
                 accounting_rate double precision, amount numeric, amount_exact double precision,
                 counterpart_currency_id integer, counterpart_rate double precision,
-                counterpart_currency_amount numeric
+                counterpart_currency_amount numeric, payment_method_line_id integer
             );
+            CREATE TABLE account_payment_method (id integer PRIMARY KEY, code varchar);
+            CREATE TABLE account_payment_method_line (id integer PRIMARY KEY, payment_method_id integer);
             CREATE TABLE account_move_line (
                 id serial PRIMARY KEY, move_id integer, tax_line_id integer, account_id integer
             );
@@ -119,6 +123,8 @@ class WithholdingLinesCase(unittest.TestCase):
             CREATE TABLE {output} (id serial PRIMARY KEY, kind varchar NOT NULL, payload jsonb NOT NULL);
             INSERT INTO res_currency VALUES (1, 2), (2, 2), (3, 2);
             INSERT INTO res_company VALUES (1, 1);
+            INSERT INTO account_payment_method VALUES (1, 'manual'), (2, 'payment_bundle');
+            INSERT INTO account_payment_method_line VALUES (1, 1), (2, 2);
             INSERT INTO account_tax_repartition_line (tax_id, repartition_type, document_type, account_id, sequence)
             VALUES (10, 'base', 'invoice', NULL, 1), (10, 'tax', 'invoice', 101, 2), (11, 'tax', 'invoice', 101, 2);
             """.format(output=OUTPUT)
@@ -130,11 +136,11 @@ class WithholdingLinesCase(unittest.TestCase):
         )
 
     def payment(self, pid, amount, currency=ARS, accounting_rate=1.0, counterpart_currency=None,
-                counterpart_rate=1.0, counterpart_amount=None, amount_exact=None):
+                counterpart_rate=1.0, counterpart_amount=None, amount_exact=None, method_line=None):
         self.cr.execute(
-            "INSERT INTO account_payment VALUES (%s, 1, %s, %s, %s, %s, %s, %s, %s, %s)",
+            "INSERT INTO account_payment VALUES (%s, 1, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (pid, currency, pid, accounting_rate, amount, amount_exact, counterpart_currency or currency,
-             counterpart_rate, amount if counterpart_amount is None else counterpart_amount),
+             counterpart_rate, amount if counterpart_amount is None else counterpart_amount, method_line),
         )
 
     def line(self, pid, tax, base, amount, name="0001-00000001", ref=None, entry=True):
@@ -261,6 +267,17 @@ class TestLines(WithholdingLinesCase):
         self.migrate()
         self.assertEqual(len(self.new_lines(8)), 2)
         self.assertEqual(self.payment_amounts(8)[0], 100000)
+
+    def test_bundle_main_payment_stays_at_zero(self):
+        """The main payment of a bundle keeps its 0 amount, it only gets the lines; another method goes gross."""
+        self.payment(12, 0, method_line=BUNDLE_LINE)
+        self.line(12, TAX_IIBB, 100000, 3000)
+        self.payment(13, 97000, method_line=MANUAL_LINE)
+        self.line(13, TAX_IIBB, 100000, 3000)
+        self.migrate()
+        self.assertEqual(len(self.new_lines(12)), 1)
+        self.assertEqual(self.payment_amounts(12), (0, None, 0))
+        self.assertEqual(self.payment_amounts(13)[0], 100000)
 
     def test_map_links_old_and_new_lines(self):
         self.payment(9, 97000)

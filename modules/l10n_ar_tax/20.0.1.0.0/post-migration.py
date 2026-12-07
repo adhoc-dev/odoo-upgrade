@@ -278,6 +278,7 @@ def _make_payments_gross(cr):
 
     Only the payments whose lines were all migrated, and once: `gross_done` marks them. With
     account_payment_pro, `amount_exact` (when set) and `counterpart_currency_amount` follow `amount`.
+    The main payment of a bundle is left out: its amount must stay 0, the bundle adds its withholdings.
     """
     cr.execute("DROP TABLE IF EXISTS l10n_ar_tax_gross")
     cr.execute(
@@ -287,7 +288,11 @@ def _make_payments_gross(cr):
             SELECT m.payment_id, SUM(n.amount) AS withholding
               FROM %(map)s m
               JOIN %(new)s n ON n.id = m.new_id
+              JOIN account_payment p ON p.id = m.payment_id
+         LEFT JOIN account_payment_method_line pml ON pml.id = p.payment_method_line_id
+         LEFT JOIN account_payment_method pm ON pm.id = pml.payment_method_id
              WHERE NOT m.gross_done
+               AND pm.code IS DISTINCT FROM 'payment_bundle'
                AND NOT EXISTS (
                    SELECT 1
                      FROM %(old)s w
