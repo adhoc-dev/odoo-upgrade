@@ -10,11 +10,14 @@ import logging
 from odoo.tools import SQL
 from odoo.upgrade import util
 
+from oba import timed
+
 _logger = logging.getLogger(__name__)
 
 CHECK_TABLE = "l10n_latam_check_bank_id_bu"
 
 
+@timed
 def migrate(cr, version):
     if not util.table_exists(cr, CHECK_TABLE):
         # Only backed up when l10n_latam_check was installed.

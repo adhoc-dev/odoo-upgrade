@@ -14,7 +14,7 @@ import logging
 from odoo.tools import SQL
 from odoo.upgrade import util
 
-from oba import add_customer_note
+from oba import add_customer_note, timed
 
 _logger = logging.getLogger(__name__)
 
@@ -23,6 +23,7 @@ _logger = logging.getLogger(__name__)
 BACKUP_TABLE = "stock_scrap_draft_analytic_bu"
 
 
+@timed
 def migrate(cr, version):
     _logger.info("Running post-migration for version %s", version)
 

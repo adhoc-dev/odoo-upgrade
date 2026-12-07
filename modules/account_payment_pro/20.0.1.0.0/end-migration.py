@@ -2,9 +2,12 @@ import logging
 
 from odoo.upgrade import util
 
+from oba import timed
+
 _logger = logging.getLogger(__name__)
 
 
+@timed
 def migrate(cr, version):
     """Set the withholding mode of the migrated payments and refresh what their header shows.
 

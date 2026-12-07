@@ -3,7 +3,7 @@ import logging
 from odoo.tools import SQL
 from odoo.upgrade import util
 
-from oba import log_message
+from oba import log_message, timed
 
 _logger = logging.getLogger(__name__)
 
@@ -16,6 +16,7 @@ NEW_TABLE = "account_payment_withholding_line"
 MAP_TABLE = "l10n_ar_payment_withholding_map_bu"
 
 
+@timed
 def migrate(cr, version):
     """Move the 19 withholding lines to account.payment.withholding.line and make the payments gross.
 

@@ -3,6 +3,8 @@ import logging
 from odoo.tools import SQL
 from odoo.upgrade import util
 
+from oba import timed
+
 _logger = logging.getLogger(__name__)
 
 # The other half: scripts/pre_odoo/190_200/070-module_renames.py renames account_direct_debit
@@ -11,6 +13,7 @@ _logger = logging.getLogger(__name__)
 TABLE = "account_direct_debit_mandate"
 
 
+@timed
 def migrate(cr, version):
     if not util.module_installed(cr, "account_direct_debit_ux"):
         return

@@ -1,6 +1,6 @@
 import logging
 
-from oba import create_backup, should_back_up
+from oba import create_backup, should_back_up, timed
 
 _logger = logging.getLogger(__name__)
 
@@ -18,6 +18,7 @@ ACCOUNT_TABLE = "res_partner_bank_bank_id_bu"
 CHECK_TABLE = "l10n_latam_check_bank_id_bu"
 
 
+@timed
 def migrate(cr, version):
     """Back up the banks, their xmlids, and the bank of each bank account and check, before the pass.
 

@@ -1,6 +1,6 @@
 import logging
 
-from oba import create_backup, should_back_up
+from oba import create_backup, should_back_up, timed
 
 _logger = logging.getLogger(__name__)
 
@@ -65,6 +65,7 @@ QUERY = """
 )
 
 
+@timed
 def migrate(cr, version):
     """Back up the draft scraps that have an analytic distribution, before Odoo drops them.
 

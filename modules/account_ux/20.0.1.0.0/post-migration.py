@@ -2,9 +2,12 @@ import logging
 
 from odoo.tools import SQL
 
+from oba import timed
+
 _logger = logging.getLogger(__name__)
 
 
+@timed
 def migrate(cr, version):
     """Mark the "Other Expenses" accounts as not monetary.
 

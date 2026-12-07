@@ -10,6 +10,8 @@ import logging
 from odoo.tools import SQL
 from odoo.upgrade import util
 
+from oba import timed
+
 _logger = logging.getLogger(__name__)
 
 BACKUP_TABLE = "l10n_cl_edi_send_dte_cron_bu"
@@ -18,6 +20,7 @@ SEND_CRON = "l10n_cl_edi_fix_send_dte.ir_cron_send_dte_to_sii"
 PARTNER_CRON = "l10n_cl_edi_fix_send_dte.ir_cron_send_dte_to_partner"
 
 
+@timed
 def migrate(cr, version):
     _logger.info("Running end-migration of saas_client_l10n_cl for version %s", version)
     _disable_partner_cron(cr)

@@ -3,7 +3,7 @@ import logging
 
 from odoo.upgrade import util
 
-from oba import add_customer_note, log_message
+from oba import add_customer_note, log_message, timed
 
 _logger = logging.getLogger(__name__)
 
@@ -46,6 +46,7 @@ def _missing_path(env, model, path):
     return None
 
 
+@timed
 def migrate(cr, version):
     """List the dynamic messages that 20 cannot show and nobody can fix by script.
 

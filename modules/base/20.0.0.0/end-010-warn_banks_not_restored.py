@@ -3,7 +3,7 @@ import logging
 from odoo.tools import SQL
 from odoo.upgrade import util
 
-from oba import log_message, request_context
+from oba import log_message, request_context, timed
 
 _logger = logging.getLogger(__name__)
 
@@ -11,6 +11,7 @@ _logger = logging.getLogger(__name__)
 BANK_TABLE = "res_bank_bu"
 
 
+@timed
 def migrate(cr, version):
     """Warn when the database had banks and nothing installed base_bank to restore them."""
     if not util.table_exists(cr, BANK_TABLE) or util.module_installed(cr, "base_bank"):

@@ -3,6 +3,8 @@ import logging
 from odoo.tools import SQL
 from odoo.upgrade import util
 
+from oba import timed
+
 _logger = logging.getLogger(__name__)
 
 
@@ -10,6 +12,7 @@ _logger = logging.getLogger(__name__)
 ACTIVITY_BACKUP_TABLE = "res_partner_arca_activity_bu"
 
 
+@timed
 def migrate(cr, version):
     _logger.info("Running post-migration for l10n_ar_edi_ux %s", version)
     _move_invoice_pdf_legend(cr)

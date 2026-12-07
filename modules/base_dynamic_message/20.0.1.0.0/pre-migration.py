@@ -4,6 +4,8 @@ import logging
 from odoo.orm.domains import CONDITION_OPERATORS
 from odoo.tools import SQL
 
+from oba import timed
+
 _logger = logging.getLogger(__name__)
 
 # Operators that 19 accepted with a deprecation warning and 20 rejects with
@@ -109,6 +111,7 @@ def _rewrite(cr, table, column, where=SQL("TRUE")):
     return changed
 
 
+@timed
 def migrate(cr, version):
     """Normalize the domain operators that 20 rejects in the dynamic messages.
 

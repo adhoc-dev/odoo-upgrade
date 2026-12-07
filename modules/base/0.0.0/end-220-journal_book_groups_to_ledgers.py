@@ -20,7 +20,7 @@ import logging
 
 from odoo.tools import SQL
 from odoo.upgrade import util
-from oba import log_message, should_run
+from oba import log_message, should_run, timed
 
 _logger = logging.getLogger(__name__)
 
@@ -31,6 +31,7 @@ MODULE = "account_journal_book_report"
 NAME_SUFFIX = " (Libro diario)"
 
 
+@timed
 def migrate(cr, version):
     if not should_run(cr, version, FIRST_TARGET_VERSION, LAST_TARGET_VERSION, modules=[MODULE]):
         return

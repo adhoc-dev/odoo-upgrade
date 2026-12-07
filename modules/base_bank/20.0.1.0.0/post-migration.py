@@ -14,6 +14,8 @@ import logging
 from odoo.tools import SQL
 from odoo.upgrade import util
 
+from oba import timed
+
 _logger = logging.getLogger(__name__)
 
 BANK_TABLE = "res_bank_bu"
@@ -105,6 +107,7 @@ def _restore_accounts(cr):
     _logger.info("Bank accounts: %s with their bank again", cr.rowcount)
 
 
+@timed
 def migrate(cr, version):
     if not util.table_exists(cr, BANK_TABLE):
         _logger.warning("No %s: the banks were not restored. Did the pre_odoo run?", BANK_TABLE)

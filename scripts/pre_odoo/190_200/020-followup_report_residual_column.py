@@ -1,6 +1,6 @@
 import logging
 
-from oba import should_run_pre_odoo
+from oba import should_run_pre_odoo, timed
 
 _logger = logging.getLogger(__name__)
 
@@ -8,6 +8,7 @@ FIRST_TARGET_VERSION = 20
 LAST_TARGET_VERSION = 20
 
 
+@timed
 def migrate(cr, version):
     """Drop the residual column we added to the follow-up report before the database is sent to Odoo.
 
