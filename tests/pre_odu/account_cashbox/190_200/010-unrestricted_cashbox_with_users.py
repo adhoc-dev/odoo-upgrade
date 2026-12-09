@@ -11,6 +11,10 @@ _logger = logging.getLogger(__name__)
 # esa caja desde el formulario del usuario ("Cajas permitidas"): se carga igual,
 # del lado del usuario, para que la caja no recalcule y quede como en los
 # clientes.
+#
+# La preservacion va en una caja restringida propia y no en caja_1: la demo de
+# otros modulos copia base.user_admin, y cada copia hereda sus cajas, asi que
+# caja_1 llega con usuarios que nadie eligio.
 
 
 def migrate(env):
@@ -26,4 +30,18 @@ def migrate(env):
     for user in users:
         if cashbox not in user.allowed_cashbox_ids:
             user.allowed_cashbox_ids = [(4, cashbox.id)]
+    env["account.cashbox"]._load_records(
+        [
+            {
+                "xml_id": "upgrade_prepare_demo.cashbox_restricted_with_users",
+                "values": {
+                    "name": "Caja restringida declarativa",
+                    "journal_ids": [(6, 0, [env.ref("account_cashbox.journal_billetera_virtual").id])],
+                    "restrict_users": True,
+                    "allowed_res_users_ids": [(6, 0, users.ids)],
+                },
+                "noupdate": True,
+            }
+        ]
+    )
     env.flush_all()

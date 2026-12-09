@@ -18,8 +18,12 @@ EXPECTED = {
         # Rama del recalculo: partia de 'no' con 10 unidades sin entregar. Si
         # sigue en 'no', el script no la recalculo y la venta no aparece en el
         # filtro "To Deliver" ni en la tarjeta del tablero.
+        # El compute da 'no' solo con la venta sin confirmar o forzada: si alguno
+        # de los dos cambio en el pase, el recalculo no tenia como dar 'to deliver'.
         ref("upgrade_prepare_demo.sol_stale_to_deliver"): {
             "delivery_status": "to deliver",
+            "state": "sale",
+            "order_id.force_delivery_status": None,
         },
         # Preservacion: partia de 'no' y la venta esta forzada a "Nada para
         # entregar". Si pasa a 'to deliver', el recalculo ignoro el forzado.

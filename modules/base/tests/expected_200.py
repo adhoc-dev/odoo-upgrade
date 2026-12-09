@@ -321,9 +321,10 @@ EXPECTED = {
         },
         # La copia de la lista de deseos: estaba apagada, asi que recupera su key y
         # sigue archivada, igual que website_view_off. Es la mitad "vista" del caso;
-        # la otra mitad la mira el website de abajo.
+        # la otra mitad la mira el website de abajo. En 20 website_sale_wishlist se
+        # fusiona en website_sale y la key cambia de prefijo con el modulo.
         ref("upgrade_prepare_demo.website_view_wishlist"): {
-            "key": "website_sale_wishlist.add_to_wishlist",
+            "key": "website_sale.add_to_wishlist",
             "active": False,
         },
     },
@@ -331,8 +332,8 @@ EXPECTED = {
         # La lista de deseos estaba apagada en la base vieja: end-185 le saca las dos
         # clases de la opcion y deja el resto como estaba. Si quedan, la opcion se
         # prende sola en 20, donde ya no depende de la vista; si el campo queda
-        # vacio, el script saco de mas.
-        ref("website.default_website"): {
+        # vacio, el script saco de mas. En 20 el website por defecto es de base.
+        ref("base.default_website"): {
             "shop_opt_products_design_classes": "o_wsale_products_opt_cc1",
         },
     },

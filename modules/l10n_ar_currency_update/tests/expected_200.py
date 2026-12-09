@@ -19,7 +19,8 @@ EXPECTED = {
             "rate_surcharge": 1.5,
         },
         # Preservacion: parte de 'ecb' y tiene que seguir asi. Si cambia, el script
-        # toco companies que no usaban ARCA.
+        # toco companies que no usaban ARCA. Es una company sin pais: en 20 las
+        # argentinas pasan a 'arca' por fuera del script.
         ref("upgrade_prepare_demo.company_currency_ecb"): {
             "currency_provider": "ecb",
         },

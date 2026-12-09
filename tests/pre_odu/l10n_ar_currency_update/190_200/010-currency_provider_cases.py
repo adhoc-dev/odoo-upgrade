@@ -16,8 +16,10 @@ _logger = logging.getLogger(__name__)
 CASES = [
     # Rama 'afip' -> 'arca', con % y recargo para verificar que se conservan.
     ("company_currency_afip", "AR", "afip", 0.05, 1.5),
-    # Preservacion: otro proveedor, el script no lo toca.
-    ("company_currency_ecb", "AR", "ecb", 0.0, 0.0),
+    # Preservacion: otro proveedor, el script no lo toca. Sin pais: en 20 las
+    # companies argentinas pasan a 'arca' aunque el script no las toque, y otro
+    # pais pediria activar su moneda.
+    ("company_currency_ecb", None, "ecb", 0.0, 0.0),
 ]
 
 
@@ -33,14 +35,14 @@ def migrate(env):
 
     records = []
     for name, country_code, provider, rate_perc, rate_surcharge in CASES:
-        country = env["res.country"].search([("code", "=", country_code)], limit=1)
+        country = env["res.country"].search([("code", "=", country_code)], limit=1) if country_code else env["res.country"]
         records.append({
             "xml_id": "upgrade_prepare_demo.%s" % name,
             "values": {
                 "name": "Cotizacion declarativa %s" % provider,
                 "country_id": country.id,
                 # saas_client_account rejects a currency other than the country's one
-                "currency_id": country.currency_id.id,
+                "currency_id": country.currency_id.id or env.ref("base.ARS").id,
                 "currency_provider": provider,
                 "currency_interval_unit": "daily",
                 "rate_perc": rate_perc,

@@ -62,7 +62,10 @@ def migrate(env):
             ]
         )
         if order.state == "draft":
-            order.action_confirm()
+            result = order.action_confirm()
+            if order.state == "draft":
+                # The case needs a confirmed order: say what kept it as a quotation.
+                _logger.info("%s stayed in draft after action_confirm: %s", order_name, result)
         if forced:
             order.force_delivery_status = forced
         env.flush_all()
