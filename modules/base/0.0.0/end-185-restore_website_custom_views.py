@@ -22,9 +22,9 @@ Ported from upgrade line 2490, which did this over RPC up to 19. Two things chan
   pointing at the view, which is not ours to drop.
 
 A website that already fails to render before all this is left alone: turning a view back on
-there proves nothing, and the failure would look like ours. The views of modules with no code
-in this version are off while rendering: they are not the customer's, and end-900 removes the
-modules that will not come back. A customer view of one of those modules stays archived.
+there proves nothing, and the failure would look like ours. The views of modules this ``-u``
+did not load are off while rendering: they are not the customer's, and their module has no code
+in this version. A customer view of one of those modules stays archived.
 
 In ``modules/base/0.0.0`` so it runs on every jump, after the modules are loaded.
 """
@@ -88,8 +88,12 @@ def _forget(env):
 
 
 def _modules_without_code(cr):
-    """Modules still to upgrade or to install: their code is not in this version."""
-    cr.execute("SELECT name FROM ir_module_module WHERE state IN ('to upgrade', 'to install')")
+    """Modules this ``-u`` did not load: by the end scripts, every module it loaded is installed.
+
+    Not only ``to upgrade``: a module with no code can reach the ``-u`` in another state, with
+    its views still on.
+    """
+    cr.execute("SELECT name FROM ir_module_module WHERE state != 'installed'")
     return {name for (name,) in cr.fetchall()}
 
 
