@@ -119,8 +119,30 @@ def render_page(env, site, path):
     except HTTPException as e:
         return RENDER_OK if e.code in OK_CODES else "HTTP %s" % e.code
     except Exception as e:
-        first_line = str(e).splitlines()[0][:200] if str(e) else ""
-        return "%s: %s" % (type(e).__name__, first_line)
+        return _describe_error(e)
+
+
+def _describe_error(e):
+    """``Type in template T, path P: message`` in one line, or ``Type: message``.
+
+    A QWebError only says "Error while rendering the template" in its first line: what
+    failed, and where, is in its ``qweb`` info, which Odoo also leaves on the original
+    error. The place goes first, so a caller that cuts the text keeps it.
+    """
+    qweb = getattr(e, "qweb", None)
+    if qweb is None:
+        return "%s: %s" % (type(e).__name__, _first_line(str(e)))
+    # qweb.error already starts with the class of the original error.
+    return "%s in template %s, path %s: %s" % (
+        type(e).__name__,
+        qweb.template or qweb.ref,
+        qweb.path,
+        _first_line(str(qweb.error)),
+    )
+
+
+def _first_line(text):
+    return text.splitlines()[0][:200] if text else ""
 
 
 def render_website(env, site):
