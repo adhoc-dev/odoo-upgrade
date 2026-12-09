@@ -62,6 +62,9 @@ def migrate(env):
             ]
         )
         if order.state == "draft":
+            # A sale_exception rule of the test base kept the order as a quotation.
+            if "ignore_exception" in order._fields:
+                order.ignore_exception = True
             result = order.action_confirm()
             if order.state == "draft":
                 # The case needs a confirmed order: say what kept it as a quotation.
