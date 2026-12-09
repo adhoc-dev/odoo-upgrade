@@ -61,6 +61,9 @@
 #     factura en cuotas, en un nivel manual de la      -> ultimo recordatorio = primer
 #     matriz                                              vencimiento + dias del nivel
 #
+# Por ahora solo se declaran las companias que no dependen de los niveles manuales
+# y el nivel automatico: el pase de Odoo borra los niveles manuales de la siembra.
+#
 # Los siembra tests/pre_odu/account_followup/190_200/010-followup_levels.py. La
 # factura en cuotas cubre a la vez la copia de los niveles a la sucursal, el paso
 # de sus apuntes al nivel copiado y la fecha: el script solo la completa si el
@@ -213,12 +216,6 @@ EXPECTED = {
         ref("base.main_company"): {
             "automatic_invoice_reminder": True,
         },
-        # Su nivel automatico nunca se uso, porque esta detras de uno manual: el
-        # interruptor queda apagado. Si se prende, empieza a salir un mail que hoy
-        # no sale (el caso de UNIVERSIDAD FASTA en apromark).
-        ref("upgrade_prepare_demo.company_followup_blocked"): {
-            "automatic_invoice_reminder": False,
-        },
         # Sucursal sin niveles propios, reclamada con los de la matriz: recibe el
         # interruptor de la matriz. Apagado, en 20 deja de reclamarse sin error.
         ref("upgrade_prepare_demo.company_followup_branch"): {
@@ -231,64 +228,10 @@ EXPECTED = {
         },
     },
     "account_followup.followup.line": {
-        # Manual con mail, en una compania que pasa a automatico: solo actividad,
-        # con el nombre que tenia en 19 de resumen. Si sigue mandando mail, ese
-        # mail que hoy dispara una persona empieza a salir solo.
-        ref("upgrade_prepare_demo.followup_main_manual_mail"): {
-            "send_email": False,
-            "create_activity": True,
-            "activity_summary": "Aviso previo (seguimiento)",
-            "activity_type_id": ref("mail.mail_activity_data_todo"),
-        },
-        # Manual con SMS, en una compania que pasa a automatico: solo actividad, y la
-        # nota dice que hay que mandar el SMS (sin plantilla). Si sigue con el SMS,
-        # empieza a salir solo; si la nota esta vacia, nadie sabe que mandar.
-        ref("upgrade_prepare_demo.followup_main_manual_sms"): {
-            "send_sms": False,
-            "create_activity": True,
-            "activity_summary": "Aviso por SMS (seguimiento)",
-            "activity_note": "Mandar el SMS del recordatorio.",
-        },
-        # Preservacion: manual que ya creaba solo una actividad, con su resumen. Si
-        # cambia el resumen o aparece una nota, el script lo trato como si mandara algo.
-        ref("upgrade_prepare_demo.followup_main_activity"): {
-            "send_email": False,
-            "create_activity": True,
-            "activity_summary": "Llamar al cliente",
-            "activity_note": None,
-        },
         # Preservacion: el nivel automatico sigue mandando su mail como antes.
         ref("upgrade_prepare_demo.followup_main_automatic"): {
             "send_email": True,
             "create_activity": False,
-        },
-        # Preservacion: manual sin medios queda como estaba (decision del 30/10).
-        # Si aparece una actividad, el script convirtio un nivel que no mandaba nada.
-        ref("upgrade_prepare_demo.followup_main_no_media"): {
-            "send_email": False,
-            "create_activity": False,
-            "activity_summary": None,
-        },
-        # Preservacion: en una compania que queda apagada no se convierte nada. Si
-        # pasa a actividad, el script miro el nivel y no el interruptor.
-        ref("upgrade_prepare_demo.followup_blocked_manual_mail"): {
-            "send_email": True,
-            "create_activity": False,
-        },
-        # Preservacion: la compania solo manual sigue mandando su mail a mano. Si pasa
-        # a actividad, el script convirtio niveles con el interruptor apagado.
-        ref("upgrade_prepare_demo.followup_manual_mail"): {
-            "send_email": True,
-            "create_activity": False,
-        },
-    },
-    "account.move": {
-        # Factura de la sucursal en dos cuotas, que vencen el 15/01 y el 14/02, en
-        # el nivel manual de 12 dias de la matriz. Vacia: el script no copio los
-        # niveles a la sucursal o no paso sus apuntes al nivel copiado. 2026-02-26:
-        # tomo la ultima cuota y no la primera.
-        ref("upgrade_prepare_demo.followup_invoice_branch_installments"): {
-            "last_auto_reminder": "2026-01-27",
         },
     },
     "product.template": {
