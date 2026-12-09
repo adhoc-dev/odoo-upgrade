@@ -22,7 +22,9 @@ Ported from upgrade line 2490, which did this over RPC up to 19. Two things chan
   pointing at the view, which is not ours to drop.
 
 A website that already fails to render before all this is left alone: turning a view back on
-there proves nothing, and the failure would look like ours.
+there proves nothing, and the failure would look like ours. The views of modules with no code
+in this version are off while rendering: they are not the customer's, and end-900 removes the
+modules that will not come back. A customer view of one of those modules stays archived.
 
 In ``modules/base/0.0.0`` so it runs on every jump, after the modules are loaded.
 """
@@ -85,16 +87,44 @@ def _forget(env):
     env.transaction.invalidate_ormcache("templates")
 
 
-def _renders(cr, env, site):
+def _modules_without_code(cr):
+    """Modules still to upgrade or to install: their code is not in this version."""
+    cr.execute("SELECT name FROM ir_module_module WHERE state IN ('to upgrade', 'to install')")
+    return {name for (name,) in cr.fetchall()}
+
+
+def _views_without_code(cr, modules):
+    """Active views of ``modules``, by their xmlid or by the key of a website copy."""
+    if not modules:
+        return []
+    cr.execute(
+        """
+        SELECT v.id
+          FROM ir_ui_view v
+         WHERE v.active
+           AND (split_part(v.key, '.', 1) = ANY(%(modules)s)
+                OR v.id IN (SELECT res_id FROM ir_model_data
+                             WHERE model = 'ir.ui.view' AND module = ANY(%(modules)s)))
+         ORDER BY v.id
+        """,
+        {"modules": sorted(modules)},
+    )
+    return [view_id for (view_id,) in cr.fetchall()]
+
+
+def _renders(cr, env, site, set_aside=()):
     """How the website renders, with whatever the render wrote thrown away.
 
     In a savepoint of its own, always rolled back: rendering a page can write (a cart, a
     visitor), and a render that fails on SQL would leave the cursor aborted for the rest of
-    the ``-u``.
+    the ``-u``. The views in ``set_aside`` are off only for that render.
     """
     outcome = []
     try:
         with cr.savepoint():
+            if set_aside:
+                cr.execute("UPDATE ir_ui_view SET active = false WHERE id = ANY(%s)", [list(set_aside)])
+                _forget(env)
             outcome.append(render_website(env, site))
             raise _Discard
     except _Discard:
@@ -112,6 +142,11 @@ def _restore_views(cr, by_key, by_id):
         [("key", "=like", "%" + SUFFIX), ("website_id", "!=", False), ("active", "=", False)]
     )
     taken = _taken_keys(cr)
+    # Not the customer's: one of them breaking the website must not keep the customer's views off.
+    without_code = _modules_without_code(cr)
+    set_aside = _views_without_code(cr, without_code)
+    if set_aside:
+        _logger.info("Views of modules that are not in this version, off while rendering: %s", set_aside)
     baselines = {}
     restored, archived, failed, unknown = [], [], [], 0
     for view in candidates:
@@ -137,10 +172,13 @@ def _restore_views(cr, by_key, by_id):
             failed.append("%s (another view already holds that key)" % label)
             continue
         if was_active:
+            if base_key.split(".", 1)[0] in without_code:
+                failed.append("%s (its module is not in this version)" % label)
+                continue
             # What the website looks like before touching it. If it is already broken, turning
             # a view back on proves nothing and the blame would land here.
             if site.id not in baselines:
-                baselines[site.id] = _renders(cr, env, site)
+                baselines[site.id] = _renders(cr, env, site, set_aside)
                 _logger.info("Website %s renders before the restore: %s", site.id, baselines[site.id])
             if baselines[site.id] != RENDER_OK:
                 failed.append("%s (the website was already failing: %s)" % (label, baselines[site.id]))
@@ -153,7 +191,7 @@ def _restore_views(cr, by_key, by_id):
                 )
                 _forget(env)
                 if was_active:
-                    broken = _renders(cr, env, site)
+                    broken = _renders(cr, env, site, set_aside)
                     if broken != RENDER_OK:
                         raise ValueError(broken)
         except Exception as e:
