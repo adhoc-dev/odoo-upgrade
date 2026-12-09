@@ -42,8 +42,6 @@ def _load_script():
     return module
 
 
-script = _load_script()
-
 # The code and the compute as the module generates them in 19, for one line.
 CODE = """
 if rec in rec.filtered_domain(%s):
@@ -80,6 +78,12 @@ class Cursor:
 
 
 class NormalizeOperatorsCase(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Loaded here and not on import: Odoo imports this file with the tests of the upgrade
+        # path in any version, and the script only loads in 20
+        cls.script = _load_script()
+
     def test_aliases_and_upper_case(self):
         cases = [
             ('[("name", "<>", "x")]', '[("name", "!=", "x")]'),
@@ -97,41 +101,43 @@ class NormalizeOperatorsCase(unittest.TestCase):
         ]
         for old, new in cases:
             with self.subTest(old):
-                self.assertEqual(script.normalize_operators(old), new)
+                self.assertEqual(self.script.normalize_operators(old), new)
 
     def test_valid_domains_are_left_alone(self):
         for domain in ('[("name", "!=", "x")]', '[("create_date", "<=", "EXP: datetime.datetime.now()")]', "[]", ""):
             with self.subTest(domain):
-                self.assertIsNone(script.normalize_operators(domain))
+                self.assertIsNone(self.script.normalize_operators(domain))
 
     def test_a_value_like_an_operator_is_not_an_operator(self):
         """'IN' inside a value list must survive: only the second element of a condition is one."""
         self.assertEqual(
-            script.normalize_operators('[("ref", "in", ["A", "IN", "B"]), ("name", "<>", "IN")]'),
+            self.script.normalize_operators('[("ref", "in", ["A", "IN", "B"]), ("name", "<>", "IN")]'),
             '[("ref", "in", ["A", "IN", "B"]), ("name", "!=", "IN")]',
         )
 
     def test_accents_before_the_operator(self):
         """ast counts bytes: an accent before the operator must not shift the replacement."""
         self.assertEqual(
-            script.normalize_operators('[("name", "=", "José"), ("city", "<>", "Córdoba")]'),
+            self.script.normalize_operators('[("name", "=", "José"), ("city", "<>", "Córdoba")]'),
             '[("name", "=", "José"), ("city", "!=", "Córdoba")]',
         )
 
     def test_code_and_compute_keep_their_shape(self):
         code = CODE % ('[("name", "<>", "x")]', "Sin nombre válido")
-        self.assertEqual(script.normalize_operators(code), CODE % ('[("name", "!=", "x")]', "Sin nombre válido"))
+        self.assertEqual(self.script.normalize_operators(code), CODE % ('[("name", "!=", "x")]', "Sin nombre válido"))
         self.assertEqual(
-            script.normalize_operators(compute(code)), compute(CODE % ('[("name", "!=", "x")]', "Sin nombre válido"))
+            self.script.normalize_operators(compute(code)),
+            compute(CODE % ('[("name", "!=", "x")]', "Sin nombre válido")),
         )
 
     def test_unparsable_text_is_left_alone(self):
-        self.assertIsNone(script.normalize_operators('[("name", "<>", '))
+        self.assertIsNone(self.script.normalize_operators('[("name", "<>", '))
 
 
 class MigrateCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls.script = _load_script()
         subprocess.run(["dropdb", "--if-exists", TEST_DB], check=True)
         subprocess.run(["createdb", "-E", "UTF8", "-T", "template0", TEST_DB], check=True)
         cls.conn = psycopg2.connect(dbname=TEST_DB)
@@ -181,8 +187,8 @@ class MigrateCase(unittest.TestCase):
 
     def migrate(self):
         """Run the script and return what it said about the rewrite in the process log."""
-        with self.assertLogs(script._logger.name, "INFO") as logs:
-            script.migrate(self.cr, "19.0.1.0.0")
+        with self.assertLogs(self.script._logger.name, "INFO") as logs:
+            self.script.migrate(self.cr, "19.0.1.0.0")
         return [r.getMessage() for r in logs.records if r.getMessage().startswith("Mensajes dinámicos")]
 
     def test_line_code_and_field_are_rewritten_alike(self):
