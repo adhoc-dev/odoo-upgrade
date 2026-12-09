@@ -252,7 +252,12 @@ activas): se toma en la base de origen y se compara después del `-u`. Es el
 - Hereda de `oba.integrity.IntegrityCase`, que la corre desde
   `FIRST_TARGET_VERSION` (20 por defecto). En un salto anterior la comparación
   sigue en la UL de test, y la invariante saltea el *prepare* y el *check*. Al
-  pasar una UL a invariante, a la UL se le saca el upgrade type de esa versión.
+  pasar una UL a invariante, la UL conserva el upgrade type de esa versión.
+  Después de comparar sus avisos con los de la invariante en los primeros
+  requests, no se le saca: un `if` la saltea cuando
+  `request.first_original_database_id` es de la 18 o más. El provider corre las
+  invariantes solo desde ese origen, y una cadena que arranca antes quedaría sin
+  chequeo.
 - La versión es la de destino de la serie, que el provider pasa en
   `ODOO_UPG_DB_TARGET_VERSION`: el *prepare* corre en la base original, antes
   del primer salto. Sin la variable (runbot, una corrida local) el *prepare*
@@ -260,8 +265,11 @@ activas): se toma en la base de origen y se compara después del `-u`. Es el
 - El valor se guarda en `upgrade_test_data` (`key`, `class`, `value`). La clave
   es módulo + archivo + clase: renombrar el archivo deja la invariante sin
   valor.
-- Se guardan agregados (cantidades, totales por compañía), nunca filas: el
-  valor viaja en la base.
+- Se guardan agregados (cantidades, totales por compañía) o ids, nunca filas con
+  datos: el valor viaja en la base. Con los ids, un `check` propio dice qué
+  registro cambió (`self.saved(value)` devuelve el valor y el `upto`). Lo
+  guardado pasó por JSON: se compara contra
+  `self.convert_check(self.invariant(upto))`, como el `check` de base.
 - Con `TABLE` (la tabla que cuenta), el *prepare* guarda también su id más alto
   y `invariant(upto)` cuenta solo hasta ahí. Lo que crea el `-u` (la data de un
   módulo que instala, la demo en runbot) no es un cambio de lo que estaba; lo

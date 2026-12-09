@@ -49,9 +49,14 @@ class IntegrityCase(testing.IntegrityCase, abstract=True):
     def check(self, value):
         if not self.TABLE:
             return super().check(value)
+        saved, upto = self.saved(value)
+        self.assertEqual(saved, self.convert_check(self.invariant(upto)), self.message)
+
+    def saved(self, value):
+        """``(value, upto)`` as the prepare saved them, for a ``check`` of its own."""
         if not isinstance(value, dict) or "upto" not in value:
             self.skipTest("value saved by a prepare without TABLE: nothing to bound the check with")
-        self.assertEqual(value["value"], self.convert_check(self.invariant(value["upto"])), self.message)
+        return value["value"], value["upto"]
 
     def test_prepare(self):
         target = series_target()
