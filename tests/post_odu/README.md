@@ -262,6 +262,10 @@ activas): se toma en la base de origen y se compara después del `-u`. Es el
   valor.
 - Se guardan agregados (cantidades, totales por compañía), nunca filas: el
   valor viaja en la base.
+- Con `TABLE` (la tabla que cuenta), el *prepare* guarda también su id más alto
+  y `invariant(upto)` cuenta solo hasta ahí. Lo que crea el `-u` (la data de un
+  módulo que instala, la demo en runbot) no es un cambio de lo que estaba; lo
+  que se borra, se archiva o cambia de valor, sí.
 
 `integrity.sh` corre las tres partes:
 

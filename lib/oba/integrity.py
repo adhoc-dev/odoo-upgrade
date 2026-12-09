@@ -23,6 +23,7 @@ import os
 import re
 
 from odoo import release
+from odoo.tools import SQL
 from odoo.upgrade import testing
 
 from .gates import FIRST_TARGET_VERSION, _in_target_range
@@ -33,6 +34,24 @@ TARGET_ENV = "ODOO_UPG_DB_TARGET_VERSION"
 class IntegrityCase(testing.IntegrityCase, abstract=True):
     FIRST_TARGET_VERSION = FIRST_TARGET_VERSION
     LAST_TARGET_VERSION = None
+    # The table whose rows the invariant counts. With it, the prepare saves its highest id and
+    # ``invariant(upto)`` only counts the rows up to it: what the -u creates (the data of a module
+    # it installs, the demo data on runbot) is not a change of the data that was there.
+    TABLE = None
+
+    def prepare(self):
+        if not self.TABLE:
+            return super().prepare()
+        self.env.cr.execute(SQL("SELECT COALESCE(max(id), 0) FROM %s", SQL.identifier(self.TABLE)))
+        upto = self.env.cr.fetchone()[0]
+        return {"upto": upto, "value": self.invariant(upto)}
+
+    def check(self, value):
+        if not self.TABLE:
+            return super().check(value)
+        if not isinstance(value, dict) or "upto" not in value:
+            self.skipTest("value saved by a prepare without TABLE: nothing to bound the check with")
+        self.assertEqual(value["value"], self.convert_check(self.invariant(value["upto"])), self.message)
 
     def test_prepare(self):
         target = series_target()
