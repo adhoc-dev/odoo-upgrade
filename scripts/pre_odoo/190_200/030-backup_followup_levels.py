@@ -21,6 +21,10 @@ def migrate(cr, version):
     company by company, whether to turn the switch on and which manual levels become
     activities, and to tell the customer what changed.
 
+    The pass also deletes every level that was not automatic, so this is the only copy left
+    of them: the activity fields go too, or a level that already only created an activity
+    comes back empty.
+
     A level is used if a journal item dated in the last USED_DAYS days has it. In 19.0 the
     journal item does not keep when the level was applied, so its date is the best guess.
 
@@ -63,6 +67,10 @@ def migrate(cr, version):
                COALESCE(l.send_email, false) AS send_email,
                COALESCE(l.send_sms, false) AS send_sms,
                COALESCE(l.create_activity, false) AS create_activity,
+               l.activity_type_id,
+               l.activity_summary,
+               l.activity_note,
+               l.activity_default_responsible_type,
                l.mail_template_id,
                l.sms_template_id,
                COALESCE(l.join_invoices, false) AS join_invoices,

@@ -1,12 +1,17 @@
 """Carry the follow-up levels of 19.0 over to the automatic reminders of 20.0.
 
-Reads what scripts/pre_odoo/190_200/030-backup_followup_levels.py backed up on the old
-database, and applies the rule the PO decided (spec script-seguimiento-de-cobranza-en-20
-of actua-20):
+Reads what scripts/pre_odoo/190_200/030-backup_followup_levels.py and
+031-backup_followup_move_lines.py backed up on the old database.
+
+The pass deletes every level that was not automatic and leaves the items that were on one
+without a level, so undoing that comes first: the deleted levels go back with their id, and
+the items get their level again. Only then does the rule the PO decided apply (spec
+script-seguimiento-de-cobranza-en-20 of actua-20):
 
 1. A company that used an automatic level in the last 180 days gets the switch on. Its
    manual levels that sent a mail or an SMS only schedule an activity that says what to
-   send, so nothing a person sends today starts going out by itself.
+   send, so nothing a person sends today starts going out by itself. Every other company
+   gets it off: the pass turns it on wherever an automatic level existed, used or not.
 2. A branch that was reminded with the levels of its parent gets a copy of them, the
    switch of the parent, and its open items on the copied level: in 20.0 a company only
    uses its own levels.
@@ -27,6 +32,10 @@ from oba import add_customer_note, log_message, should_run, timed
 _logger = logging.getLogger(__name__)
 
 BACKUP_TABLE = "account_followup_followup_line_bu"
+MOVE_LINE_BACKUP_TABLE = "account_move_line_followup_bu"
+# Backed up only since the pass was found to delete the manual levels: a request sent before
+# that has a backup without them, and a restored level would come back empty.
+ACTIVITY_COLUMNS = ("activity_type_id", "activity_summary", "activity_note", "activity_default_responsible_type")
 FIRST_TARGET_VERSION = 20
 LAST_TARGET_VERSION = 20
 MODULE = "account_followup"
@@ -54,8 +63,11 @@ def migrate(cr, version):
     companies = _companies(env, levels)
     automatic = {company_id for company_id, info in companies.items() if info["group"] == "automatic"}
 
+    _restore_levels(env, cr, levels)
+    _restore_move_lines(cr)
     for company_id in sorted(automatic):
         _turn_on(env, company_id, [level for level in levels if level["company_id"] == company_id])
+    _turn_off(env, companies)
     branches = _copy_to_branches(env, cr, companies)
     _set_last_auto_reminder(cr)
     _activate_cron(env)
@@ -63,22 +75,161 @@ def migrate(cr, version):
 
 
 def _read_backup(cr):
-    """The backed up levels that still exist after the pass, with what 20.0 dropped from them."""
+    """Every backed up level, with what 20.0 dropped from it and whether the pass deleted it.
+
+    LEFT JOIN on purpose: the levels that have to come back are exactly the ones a JOIN
+    leaves out, and with them went the company they belong to and its group.
+    """
+    activity = SQL(", ").join(
+        SQL("bu.%s", SQL.identifier(column))
+        if util.column_exists(cr, BACKUP_TABLE, column)
+        else SQL("NULL AS %s", SQL.identifier(column))
+        for column in ACTIVITY_COLUMNS
+    )
     cr.execute(
         SQL(
             """
             SELECT bu.id, bu.company_id, bu.name, bu.delay, bu.auto_execute, bu.send_email,
                    bu.send_sms, bu.create_activity, bu.mail_template_id, bu.sms_template_id,
-                   bu.join_invoices, bu.followers, bu.used
+                   bu.join_invoices, bu.followers, bu.used, %s,
+                   l.id IS NULL AS deleted
               FROM %s bu
-              JOIN account_followup_followup_line l ON l.id = bu.id
+         LEFT JOIN account_followup_followup_line l ON l.id = bu.id
           ORDER BY bu.company_id, bu.delay
             """,
+            activity,
             SQL.identifier(BACKUP_TABLE),
         )
     )
     names = [column.name for column in cr.description]
     return [dict(zip(names, row)) for row in cr.fetchall()]
+
+
+def _restore_levels(env, cr, levels):
+    """Put the levels the pass deleted back, with their id and as they were in 19.0.
+
+    The id is what ir_model_data, and anything else pointing at a level, still holds. They go
+    back unconverted: what the rule changes is _turn_on's job, so a restored level takes the
+    same path as one that survived. A record of this id already there is left alone, so a
+    second run restores nothing.
+
+    A level whose days another one already holds is left out before trying: days_uniq
+    (company_id, delay) would reject it anyway, and the failed query alone is enough to turn
+    the build of runbot red. That only happens where the pass loaded demo levels; a customer
+    database gets back the set it had in 19.0, which met the same constraint there. The
+    savepoint stays for anything else the insert can hit, one level at a time, so one of them
+    does not take the rest down.
+    """
+    deleted = [level for level in levels if level["deleted"]]
+    if not deleted:
+        return
+    valid = {
+        "mail_template_id": _existing(cr, "mail_template", [level["mail_template_id"] for level in deleted]),
+        "sms_template_id": _existing(cr, "sms_template", [level["sms_template_id"] for level in deleted]),
+        "activity_type_id": _existing(cr, "mail_activity_type", [level["activity_type_id"] for level in deleted]),
+    }
+    taken = _taken_days(cr, deleted)
+    restored = 0
+    for level in deleted:
+        if (level["company_id"], level["delay"]) in taken:
+            log_message(
+                cr,
+                "No se restauró el nivel de seguimiento %s de la compañía %s: otro nivel ya reclama los %s días"
+                % (level["id"], level["company_id"], level["delay"]),
+                "warning",
+                module="account_followup",
+            )
+            continue
+        # A template or an activity type the pass dropped is not ours to recreate.
+        values = dict(level, **{field: level[field] if level[field] in ids else None for field, ids in valid.items()})
+        try:
+            with cr.savepoint():
+                cr.execute(
+                    """
+                    INSERT INTO account_followup_followup_line (
+                                id, company_id, delay, mail_template_id, sms_template_id,
+                                send_email, send_sms, create_activity, activity_type_id,
+                                activity_summary, activity_note, activity_default_responsible_type,
+                                create_uid, write_uid, create_date, write_date)
+                         SELECT %(id)s, %(company_id)s, %(delay)s, %(mail_template_id)s,
+                                %(sms_template_id)s, %(send_email)s, %(send_sms)s,
+                                %(create_activity)s, %(activity_type_id)s, %(activity_summary)s,
+                                %(activity_note)s,
+                                COALESCE(%(activity_default_responsible_type)s, 'followup'),
+                                1, 1, now(), now()
+                          WHERE EXISTS (SELECT 1 FROM res_company WHERE id = %(company_id)s)
+                    ON CONFLICT (id) DO NOTHING
+                    """,
+                    values,
+                )
+                restored += cr.rowcount
+        except Exception as exc:
+            log_message(
+                cr,
+                "No se pudo restaurar el nivel de seguimiento %s de la compañía %s: %s"
+                % (level["id"], level["company_id"], exc),
+                "warning",
+                module="account_followup",
+            )
+    if restored:
+        env.invalidate_all()
+        _sync_sequence(cr)
+    _logger.info("Restored %s of the %s follow-up levels the pass deleted", restored, len(deleted))
+
+
+def _taken_days(cr, deleted):
+    """The (company, delay) pairs a level already holds: days_uniq rejects a second one."""
+    cr.execute(
+        "SELECT company_id, delay FROM account_followup_followup_line WHERE company_id IN %s",
+        (tuple({level["company_id"] for level in deleted}),),
+    )
+    return set(cr.fetchall())
+
+
+def _existing(cr, table, ids):
+    """Of ``ids``, the ones that are still a row of ``table``."""
+    ids = {value for value in ids if value}
+    if not ids or not util.table_exists(cr, table):
+        return set()
+    cr.execute(SQL("SELECT id FROM %s WHERE id IN %s", SQL.identifier(table), tuple(ids)))
+    return {row[0] for row in cr.fetchall()}
+
+
+def _sync_sequence(cr):
+    """Leave the sequence on the highest id of the table: the next one is free by definition."""
+    cr.execute(
+        """
+        SELECT setval(pg_get_serial_sequence('account_followup_followup_line', 'id'), max(id))
+          FROM account_followup_followup_line
+        HAVING max(id) IS NOT NULL
+        """
+    )
+
+
+def _restore_move_lines(cr):
+    """Give each open item back the level it was on, once the levels exist again."""
+    if not util.table_exists(cr, MOVE_LINE_BACKUP_TABLE):
+        log_message(
+            cr,
+            "No existe %s: los apuntes no recuperaron su nivel de seguimiento" % MOVE_LINE_BACKUP_TABLE,
+            "warning",
+            module="account_followup",
+        )
+        return
+    cr.execute(
+        SQL(
+            """
+            UPDATE account_move_line aml
+               SET followup_line_id = bu.followup_line_id
+              FROM %s bu
+              JOIN account_followup_followup_line level ON level.id = bu.followup_line_id
+             WHERE aml.id = bu.id
+               AND aml.followup_line_id IS NULL
+            """,
+            SQL.identifier(MOVE_LINE_BACKUP_TABLE),
+        )
+    )
+    _logger.info("Gave %s journal items their follow-up level back", cr.rowcount)
 
 
 def _companies(env, levels):
@@ -114,9 +265,9 @@ def _turn_on(env, company_id, levels):
             todo = env.ref("mail.mail_activity_data_todo", raise_if_not_found=False)
             lang = company.partner_id.lang or DEFAULT_LANG
             for level in levels:
-                record = env["account_followup.followup.line"].browse(level["id"])
+                record = env["account_followup.followup.line"].browse(level["id"]).exists()
                 # The current state, not the backup: a second run finds nothing to send.
-                if not _to_activity(level) or not (record.send_email or record.send_sms):
+                if not record or not _to_activity(level) or not (record.send_email or record.send_sms):
                     continue
                 what = _what_to_send(record, lang)
                 record.write(
@@ -138,6 +289,32 @@ def _turn_on(env, company_id, levels):
             "warning",
             module="account_followup",
         )
+
+
+def _turn_off(env, companies):
+    """Leave the switch off wherever the automatic reminders were not in use.
+
+    The pass turns it on from the levels that existed, used or not, so a company that only
+    reminded by hand arrives with them on and starts sending by itself.
+    """
+    for company_id, info in sorted(companies.items()):
+        if info["group"] == "automatic":
+            continue
+        company = env["res.company"].browse(company_id).exists()
+        if not company or not company.automatic_invoice_reminder:
+            continue
+        try:
+            with env.cr.savepoint():
+                company.automatic_invoice_reminder = False
+            _logger.info("Turned off the automatic reminders of company %s", company_id)
+        except Exception as exc:
+            env.invalidate_all()
+            log_message(
+                env.cr,
+                "No se pudieron apagar los recordatorios automáticos de la compañía %s: %s" % (company_id, exc),
+                "warning",
+                module="account_followup",
+            )
 
 
 def _what_to_send(level, lang):
