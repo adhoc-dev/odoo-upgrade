@@ -28,6 +28,7 @@ def _load_script(filename):
 
 
 followup_levels = _load_script("030-backup_followup_levels.py")
+followup_move_lines = _load_script("031-backup_followup_move_lines.py")
 
 
 class TestBackupFollowupLevels(OldDatabaseCase):
@@ -37,7 +38,10 @@ class TestBackupFollowupLevels(OldDatabaseCase):
         CREATE TABLE account_followup_followup_line (
             id integer PRIMARY KEY, company_id integer, name jsonb, delay integer,
             auto_execute boolean, send_email boolean, send_sms boolean, create_activity boolean,
-            mail_template_id integer, sms_template_id integer, join_invoices boolean
+            mail_template_id integer, sms_template_id integer, join_invoices boolean,
+            -- Last, and only here: the INSERT of setUp is positional and would shift.
+            activity_type_id integer, activity_summary varchar, activity_note text,
+            activity_default_responsible_type varchar
         );
         CREATE TABLE account_followup_followup_line_res_users_rel (
             account_followup_followup_line_id integer, res_users_id integer
@@ -86,6 +90,38 @@ class TestBackupFollowupLevels(OldDatabaseCase):
             ],
         )
 
+    def test_backs_up_the_activity_fields_of_each_level(self):
+        """The pass deletes the manual levels, so this is the only copy left of them.
+
+        Without these four, a level that in 19.0 only scheduled an activity comes back
+        empty when end-230-followup_levels.py restores it.
+        """
+        self.cr.execute(
+            """
+            UPDATE account_followup_followup_line
+               SET activity_type_id = 4, activity_summary = 'Llamar al cliente',
+                   activity_note = 'Reclamar el saldo', activity_default_responsible_type = 'followup'
+             WHERE id = 2
+            """
+        )
+        self.install("account_followup")
+        self.write_context()
+        followup_levels.migrate(self.cr, "19.0")
+        self.assertEqual(
+            self.rows(
+                """
+                SELECT id, activity_type_id, activity_summary, activity_note,
+                       activity_default_responsible_type
+                  FROM account_followup_followup_line_bu ORDER BY id
+                """
+            ),
+            [
+                (1, None, None, None, None),
+                (2, 4, "Llamar al cliente", "Reclamar el saldo", "followup"),
+                (3, None, None, None, None),
+            ],
+        )
+
     def test_second_run_backs_up_the_same(self):
         self.install("account_followup")
         followup_levels.migrate(self.cr, "19.0")
@@ -111,6 +147,52 @@ class TestBackupFollowupLevels(OldDatabaseCase):
         self.write_context(from_version="18.0", to_version="19.0")
         followup_levels.migrate(self.cr, "18.0")
         self.assertEqual(self.rows("SELECT to_regclass('account_followup_followup_line_bu')"), [(None,)])
+
+
+class TestBackupFollowupMoveLines(OldDatabaseCase):
+    """031-backup_followup_move_lines.py: where each item stood in the dunning.
+
+    The pass deletes the levels that were not automatic and leaves the items that were on
+    one with followup_line_id NULL. Nothing else in the database says it, so without this
+    backup an invoice of a restored level never gets last_auto_reminder again.
+    """
+
+    TABLES = """
+        CREATE TABLE account_move_line (id serial PRIMARY KEY, followup_line_id integer);
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.cr.execute(
+            """
+            INSERT INTO account_move_line (id, followup_line_id) VALUES
+                (1, 7), (2, NULL), (3, 7), (4, 11);
+            """
+        )
+
+    def backup(self):
+        return self.rows("SELECT id, followup_line_id FROM account_move_line_followup_bu ORDER BY id")
+
+    def test_backs_up_only_the_items_that_are_on_a_level(self):
+        self.install("account_followup")
+        self.write_context()
+        followup_move_lines.migrate(self.cr, "19.0")
+        # The item without a level is not backed up: on the other side it has nothing to recover.
+        self.assertEqual(self.backup(), [(1, 7), (3, 7), (4, 11)])
+
+    def test_second_run_backs_up_the_same(self):
+        self.install("account_followup")
+        self.write_context()
+        followup_move_lines.migrate(self.cr, "19.0")
+        before = self.backup()
+        followup_move_lines.migrate(self.cr, "19.0")
+        self.assertEqual(self.backup(), before)
+
+    def test_nothing_without_account_followup(self):
+        """A database that never used follow-up has no levels to restore either."""
+        self.write_context()
+        followup_move_lines.migrate(self.cr, "19.0")
+        self.assertEqual(self.rows("SELECT to_regclass('account_move_line_followup_bu')"), [(None,)])
 
 
 if __name__ == "__main__":
