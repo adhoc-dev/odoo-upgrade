@@ -45,12 +45,14 @@ def _restore_send_cron(cr):
         return
     cr.execute(SQL("SELECT active, interval_number, interval_type, nextcall FROM %s", SQL.identifier(BACKUP_TABLE)))
     row = cr.fetchone()
-    if not row:
-        _logger.info("No SII send cron of 19 was backed up: %s keeps its default", SEND_CRON)
-        return
     cron_id = util.ref(cr, SEND_CRON)
     if not cron_id:
         _logger.warning("%s not found: the SII send cron of 19 is not restored", SEND_CRON)
+        return
+    if not row:
+        # The client deleted the cron in 19: the database did not send on its own, so it stays off.
+        cr.execute(SQL("UPDATE ir_cron SET active = false WHERE id = %s", cron_id))
+        _logger.info("No SII send cron in 19: %s is disabled", SEND_CRON)
         return
     active, interval_number, interval_type, nextcall = row
     cr.execute(
