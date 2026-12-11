@@ -1,5 +1,6 @@
 import logging
 
+from odoo.tools import SQL
 from odoo.upgrade import util
 
 from oba import timed
@@ -12,14 +13,17 @@ BANK_TABLE = "res_bank_bu"
 
 @timed
 def migrate(cr, version):
-    """Run the scripts of base_bank when it is installed in this upgrade.
+    """Install base_bank when the database had banks, and run its scripts to restore them.
 
-    base_bank is new in 20: it comes as a dependency of l10n_latam_check_ux or l10n_ar_bank, and Odoo
-    does not run the scripts of a module that is being installed. Its post-migration restores the
-    banks that Odoo 20 removed from base. It only applies when base_bank is marked to install: this
-    does not install it.
+    Odoo 20 removed res.bank from base and base_bank defines it again, so a database with banks
+    needs it whatever its localization. base_bank is new in 20 and Odoo does not run the scripts of
+    a module that is being installed: its post-migration restores the banks.
     """
     if not util.table_exists(cr, BANK_TABLE):
         return
-    _logger.info("Running the upgrade scripts of base_bank, if it is installed, to restore the banks")
+    cr.execute(SQL("SELECT 1 FROM %s LIMIT 1", SQL.identifier(BANK_TABLE)))
+    if not cr.fetchone():
+        return
+    _logger.info("Installing base_bank and running its upgrade scripts to restore the banks")
+    util.force_install_module(cr, "base_bank", reason="it takes over res.bank, removed from base in 20")
     util.force_upgrade_of_fresh_module(cr, "base_bank")
