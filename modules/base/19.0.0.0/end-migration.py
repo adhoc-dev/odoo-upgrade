@@ -1262,6 +1262,24 @@ def drop_branch_vat_from_products(env, id_a, branch_tax_ids):
     env.invalidate_all()
 
 
+# Models a branch with a Tax ID of its own keeps instead of merging them into the
+# parent: it is another legal entity, with its own withholding and perception
+# agent registrations. Its fiscal positions keep pointing to the merged taxes,
+# which the parent shares with it.
+OWN_LEGAL_ENTITY_KEEP_MODELS = {
+    "account.fiscal.position",
+    "account.fiscal.position.account",
+}
+
+
+def _branch_has_own_vat(env, id_a, id_b):
+    """Whether B has a VAT and it differs from A's, as check_branch_vat_matches_parent reads it."""
+    branch_vat = _normalized_vat(env["res.company"].browse(id_b).vat)
+    return bool(branch_vat) and branch_vat != _normalized_vat(
+        env["res.company"].browse(id_a).vat
+    )
+
+
 def handle_merge_or_move(env, model_name, id_a, id_b, step=None):
     """
     Intenta fusionar registros de B en A si son equivalentes.
@@ -1285,6 +1303,17 @@ def handle_merge_or_move(env, model_name, id_a, id_b, step=None):
     cr = env.cr
     if model_name == "account.fiscal.position":
         replace_inactive_fiscal_position_taxes(env, id_a, id_b)
+    if model_name in OWN_LEGAL_ENTITY_KEEP_MODELS and _branch_has_own_vat(
+        env, id_a, id_b
+    ):
+        _logger.info(
+            "Keeping %s in branch company %s: its VAT differs from the parent "
+            "company %s, so it is another legal entity",
+            model_name,
+            id_b,
+            id_a,
+        )
+        return
     # Verificar si el modelo usa company_id o company_ids
     if "company_ids" in Model._fields:
         records_b = Model.with_context(active_test=False).search(
@@ -4999,6 +5028,42 @@ def check_branch_vat_matches_parent(cr, parent_company_id, branch_company_id):
     )
 
 
+def share_ar_tax_positions_to_legal_entity(env, parent_company_id, branch_company_ids):
+    """Keep the withholding and perception positions inside their legal entity.
+
+    Once a branch is another legal entity (another VAT, or none), the fiscal
+    positions with AR withholdings or perceptions (l10n_ar_tax_ids) of the
+    parent and of the branches that kept theirs only autodetect in their own
+    legal entity. The rest of the positions (exemption, exports) keep reaching
+    every branch.
+    """
+    FiscalPosition = env["account.fiscal.position"].with_context(active_test=False)
+    if not {"shared_to_branches", "l10n_ar_tax_ids"} <= set(FiscalPosition._fields):
+        return
+    Company = env["res.company"]
+    parent_vat = _normalized_vat(Company.browse(parent_company_id).vat)
+    if not parent_vat or all(
+        _normalized_vat(branch.vat) == parent_vat
+        for branch in Company.browse(branch_company_ids)
+    ):
+        return
+    positions = FiscalPosition.search(
+        [
+            ("company_id", "in", [parent_company_id, *branch_company_ids]),
+            ("l10n_ar_tax_ids", "!=", False),
+            ("shared_to_branches", "!=", "legal_entity"),
+        ]
+    )
+    positions.write({"shared_to_branches": "legal_entity"})
+    _logger.info(
+        "Shared %s withholding/perception fiscal position(s) of company %s and its "
+        "branches only to their legal entity: %s",
+        len(positions),
+        parent_company_id,
+        positions.ids,
+    )
+
+
 # Company conditions, per fiscal country, that tell the branch invoices
 # electronically: ARCA certificate in Argentina, DGI certificate in Uruguay.
 AUXILIARY_BRANCH_EDI_DOMAINS = {
@@ -5593,6 +5658,8 @@ def migrate(cr, version):
             )
 
         clear_auxiliary_branch_vat(env, id_a, ids_b)
+        # After clear_auxiliary_branch_vat: a cleared VAT is another legal entity.
+        share_ar_tax_positions_to_legal_entity(env, id_a, ids_b)
         step_done(env, "merge:%s:end" % id_a)
     # ========================================================================
     # MODE 1: STORE TO BRANCH (Single company with multi-store -> Multi-company branches)
