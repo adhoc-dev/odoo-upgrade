@@ -18,12 +18,39 @@ ACCOUNT_TABLE = "res_partner_bank_bank_id_bu"
 CHECK_TABLE = "l10n_latam_check_bank_id_bu"
 
 
+def _unused_base_bank_ids(cr):
+    """Return a query for the banks that base ships and nobody uses: archived, without account or check.
+
+    Every database has them (the archived "Reserve"), so there is nothing to keep.
+    """
+    query = """
+        SELECT d.res_id
+          FROM ir_model_data d
+          JOIN res_bank b ON b.id = d.res_id
+         WHERE d.model = 'res.bank'
+           AND d.module = 'base'
+           AND NOT b.active
+           AND NOT EXISTS (SELECT 1 FROM res_partner_bank a WHERE a.bank_id = b.id)
+    """
+    cr.execute(
+        """
+        SELECT 1 FROM information_schema.columns
+         WHERE table_name = 'l10n_latam_check' AND column_name = 'bank_id'
+        """
+    )
+    if cr.fetchone():
+        query += " AND NOT EXISTS (SELECT 1 FROM l10n_latam_check c WHERE c.bank_id = b.id)"
+    return query
+
+
 @timed
 def migrate(cr, version):
     """Back up the banks, their xmlids, and the bank of each bank account and check, before the pass.
 
     Plain SQL on purpose: this runs on the old database, with the Odoo of the source version.
     """
+    unused_base_banks = _unused_base_bank_ids(cr)
+
     if should_back_up(cr, BANK_TABLE, first_target=20, last_target=20):
         _logger.info("Backing up the banks into %s", BANK_TABLE)
         create_backup(
@@ -33,7 +60,9 @@ def migrate(cr, version):
             SELECT id, name, street, street2, zip, city, state, country, email, phone, active, bic,
                    create_uid, create_date, write_uid, write_date
               FROM res_bank
-            """,
+             WHERE id NOT IN (%s)
+            """
+            % unused_base_banks,
         )
 
     if should_back_up(cr, XMLID_TABLE, first_target=20, last_target=20):
@@ -41,7 +70,8 @@ def migrate(cr, version):
         create_backup(
             cr,
             XMLID_TABLE,
-            "SELECT id, module, name, res_id, noupdate FROM ir_model_data WHERE model = 'res.bank'",
+            "SELECT id, module, name, res_id, noupdate FROM ir_model_data "
+            "WHERE model = 'res.bank' AND res_id NOT IN (%s)" % unused_base_banks,
         )
 
     if should_back_up(cr, BANK_NUMBER_TABLE, first_target=20, last_target=20, modules=["l10n_ar_bank"]):
