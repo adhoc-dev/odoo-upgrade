@@ -1,9 +1,9 @@
 """Export access of base_export_manager across the pass to 20, from ir.model.access to ir.access.
 
 Covers scripts/pre_odoo/190_200/020-backup_export_access.py and
-modules/base_export_manager/20.0.1.0.0/post-migration.py. The tests create and drop their own
-Postgres database with the tables the scripts touch, and swap ir_model_access for ir_access to
-stand for the pass, so they need no Odoo running, only importable.
+modules/base_export_manager/20.0.1.0.0/end-migration.py. The tests create and drop their own
+Postgres database with the tables the scripts touch, and swap ir_model_access and ir_rule for
+ir_access to stand for the pass, so they need no Odoo running, only importable.
 
     /home/odoo/venv/bin/python modules/base_export_manager/tests/test_export_access.py
 
@@ -20,7 +20,7 @@ ODOO_PATH = os.environ.get("ODOO_PATH", "/home/odoo/src/odoo")
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 TEST_DB = os.environ.get("UPGRADE_TEST_DB", "upgrade_export_access_test")
 BACKUP = os.path.join(REPO, "scripts", "pre_odoo", "190_200", "020-backup_export_access.py")
-RESTORE = os.path.join(REPO, "modules", "base_export_manager", "20.0.1.0.0", "post-migration.py")
+RESTORE = os.path.join(REPO, "modules", "base_export_manager", "20.0.1.0.0", "end-migration.py")
 
 try:
     import odoo.upgrade  # noqa: F401
@@ -44,7 +44,7 @@ def _load_script(name, path):
 
 
 backup = _load_script("pre_odoo_020_backup_export_access", BACKUP)
-restore = _load_script("base_export_manager_200_post_migration", RESTORE)
+restore = _load_script("base_export_manager_200_end_migration", RESTORE)
 
 SALES, STOCK = 1, 2
 
@@ -89,6 +89,8 @@ class TestExportAccess(unittest.TestCase):
                 id serial PRIMARY KEY, model_id integer NOT NULL, group_id integer,
                 active boolean NOT NULL DEFAULT TRUE, perm_export boolean DEFAULT TRUE
             );
+            CREATE TABLE ir_rule (id serial PRIMARY KEY, model_id integer NOT NULL, active boolean NOT NULL DEFAULT TRUE);
+            CREATE TABLE rule_group_rel (rule_group_id integer NOT NULL, group_id integer NOT NULL);
             INSERT INTO ir_module_module (name, state) VALUES ('base_export_manager', 'installed');
             INSERT INTO ir_model (model) VALUES ('sale.order'), ('stock.picking'), ('res.partner');
             """
@@ -103,8 +105,17 @@ class TestExportAccess(unittest.TestCase):
             (group, active, perm_export, model),
         )
 
+    def rule(self, model, groups, active=True):
+        self.cr.execute(
+            "INSERT INTO ir_rule (model_id, active) SELECT id, %s FROM ir_model WHERE model = %s RETURNING id",
+            (active, model),
+        )
+        rule_id = self.cr.fetchone()[0]
+        for group in groups:
+            self.cr.execute("INSERT INTO rule_group_rel VALUES (%s, %s)", (rule_id, group))
+
     def upgrade(self):
-        """What the pass does: each ACL becomes ir.access records, and perm_export is born True."""
+        """What the pass does: each ACL and rule becomes ir.access records, and perm_export is born True."""
         self.cr.execute(
             """
             CREATE TABLE ir_access (
@@ -113,7 +124,9 @@ class TestExportAccess(unittest.TestCase):
             );
             INSERT INTO ir_access (model_id, group_id, operation)
             SELECT model_id, group_id, op FROM ir_model_access, unnest(ARRAY['r', 'wcd']) op;
-            DROP TABLE ir_model_access;
+            INSERT INTO ir_access (model_id, group_id, operation)
+            SELECT r.model_id, g.group_id, 'crud' FROM ir_rule r JOIN rule_group_rel g ON g.rule_group_id = r.id;
+            DROP TABLE ir_model_access, ir_rule, rule_group_rel;
             """
         )
 
@@ -158,6 +171,25 @@ class TestExportAccess(unittest.TestCase):
         backup.migrate(self.cr, None)
         self.cr.execute("SELECT count(*) FROM %s" % backup.BACKUP_TABLE)
         self.assertEqual(self.cr.fetchone()[0], 0)
+
+    def test_a_group_with_only_a_rule_does_not_export(self):
+        """In 19 a rule never gave export access; in 20 it is an ir.access that would."""
+        self.acl("sale.order", SALES, False)
+        self.rule("sale.order", [STOCK])
+        backup.migrate(self.cr, None)
+        self.upgrade()
+        restore.migrate(self.cr, "19.0.1.0.0")
+        self.assertEqual(self.can_export(), [])
+
+    def test_a_rule_does_not_take_export_from_an_acl(self):
+        """The group also has an ACL that allowed it in 19: it still exports."""
+        self.acl("sale.order", SALES, True)
+        self.rule("sale.order", [SALES])
+        self.rule("stock.picking", [STOCK], active=False)
+        backup.migrate(self.cr, None)
+        self.upgrade()
+        restore.migrate(self.cr, "19.0.1.0.0")
+        self.assertEqual(self.can_export(), [("sale.order", SALES), ("stock.picking", STOCK)])
 
     def test_no_backup_without_the_module(self):
         self.cr.execute("UPDATE ir_module_module SET state = 'uninstalled'")

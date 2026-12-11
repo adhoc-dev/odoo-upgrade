@@ -1,8 +1,9 @@
 """Restore the groups that could not export a model, now on ir.access.
 
 Reads what scripts/pre_odoo/190_200/020-backup_export_access.py backed up on the old database. In
-20 perm_export lives on ir.access and is born True, and Odoo turns each ACL of 19 into one or more
-ir.access records: all the ones of the group on the model lose export access.
+20 perm_export lives on ir.access and is born True, and Odoo turns each ACL and rule of 19 into
+ir.access records: all the ones of the group on the model lose export access. End-migration, so it
+also reaches the ir.access that modules loaded after this one create from their data.
 """
 
 import logging
