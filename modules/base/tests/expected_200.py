@@ -486,6 +486,7 @@ NO_CHECK = {
     "end-200-replace_success_upgrade_message.py": PENDING,
     "end-210-check_personalizations.py": PENDING,
     "end-230-drop_variant_preselect_parameter.py": GONE,
+    "end-250-check_document_journals_without_vat.py": ONLY_WARNS,
     "end-250-check_partner_state_fields.py": ONLY_WARNS,
     "end-250-check_preprinted_remito_templates.py": TASK_FOR_PROVIDER,
     "end-890-check_delayed_views.py": ONLY_WARNS,
