@@ -228,4 +228,16 @@ EXPECTED = {
             "country_id": ref("base.ar"),
         },
     },
+    "stock.lot": {
+        # COMPANY MERGE, rama sync_shared_lot_companies: el lote parte en la
+        # company B y su producto es compartido (sin company). Tiene que quedar
+        # en la parent, la company que le dejo MOVE_TO_PARENT. Si viene vacio,
+        # el script le copio encima la company del producto: todos los lotes
+        # quedan globales y los que compartian numero entre dos companias pasan
+        # a ser duplicados que _check_unique_lot rechaza al editarlos, al
+        # importarlos y al recibirlos.
+        ref("upgrade_prepare_demo.lot_merge_branch"): {
+            "company_id": ref("base.main_company"),
+        },
+    },
 }

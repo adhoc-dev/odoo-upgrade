@@ -5384,6 +5384,97 @@ def create_branch_receiptbooks(env, branch_company_ids):
     )
 
 
+def sync_shared_lot_companies(cr):
+    """Copy the product company onto its lots only where v19 needs it.
+
+    In v19 ``stock.lot.company_id`` is computed from ``product_id.company_id``,
+    and a lot with no company has to be unique by product and name across the
+    whole database (``stock.lot._check_unique_lot``). v18 scoped that
+    uniqueness per company, so two companies could hold the same serial of a
+    shared product; blanking every lot turns each of those pairs into a
+    duplicate that can no longer be edited, imported or received.
+
+    So the company the merge left on the lot is kept, and the product company
+    is only copied over when the lot itself would be inconsistent:
+
+    - the product belongs to a company: ``stock.lot.product_id`` is
+      check_company, so the lot has to follow it;
+    - the product is shared and the lot is pointed at from another company:
+      ``stock.quant.lot_id`` and ``stock.move.line.lot_id`` are check_company
+      too, and only a lot with no company is compatible with both sides.
+
+    A lot that shares product and name with another one is left alone: that is
+    the pair the constraint rejects. Those are logged, because what to do with
+    them (rename, merge) is a decision per database.
+    """
+    if not util.column_exists(cr, "stock_lot", "company_id"):
+        return
+
+    cr.execute(
+        """
+        WITH candidate AS (
+            SELECT sl.id, pt.company_id AS target_company_id
+              FROM stock_lot sl
+              JOIN product_product pp ON pp.id = sl.product_id
+              JOIN product_template pt ON pt.id = pp.product_tmpl_id
+             WHERE sl.company_id IS DISTINCT FROM pt.company_id
+               AND (
+                    pt.company_id IS NOT NULL
+                    OR EXISTS (
+                           SELECT 1
+                             FROM stock_quant q
+                            WHERE q.lot_id = sl.id
+                              AND q.company_id IS DISTINCT FROM sl.company_id
+                       )
+                    OR EXISTS (
+                           SELECT 1
+                             FROM stock_move_line ml
+                            WHERE ml.lot_id = sl.id
+                              AND ml.company_id IS DISTINCT FROM sl.company_id
+                       )
+               )
+        )
+        UPDATE stock_lot sl
+           SET company_id = c.target_company_id
+          FROM candidate c
+         WHERE c.id = sl.id
+           AND NOT EXISTS (
+                   SELECT 1
+                     FROM stock_lot other
+                    WHERE other.id <> sl.id
+                      AND other.product_id = sl.product_id
+                      AND other.name = sl.name
+               )
+        """
+    )
+    if cr.rowcount:
+        _logger.info(
+            "Aligned the company of %s lots with the company of their product",
+            cr.rowcount,
+        )
+
+    cr.execute(
+        """
+        SELECT product_id, name, COUNT(*)
+          FROM stock_lot
+         GROUP BY product_id, name
+        HAVING COUNT(*) > 1
+           AND (BOOL_OR(company_id IS NULL)
+                OR COUNT(DISTINCT company_id) < COUNT(*))
+         ORDER BY product_id, name
+        """
+    )
+    conflicts = cr.fetchall()
+    if conflicts:
+        _logger.warning(
+            "%s lot numbers are shared by more than one lot of the same product "
+            "and stock.lot._check_unique_lot rejects any edit on them until they "
+            "are renamed or merged. First ones (product_id, name, lots): %s",
+            len(conflicts),
+            conflicts[:10],
+        )
+
+
 def migrate(cr, version):
     env = util.env(cr)
     # Remapping a leave type recomputes the dates of approved leaves too.
@@ -5518,18 +5609,6 @@ def migrate(cr, version):
         if parent_id:
             set_users_default_company(env, parent_id)
 
-        if util.column_exists(cr, "stock_lot", "company_id"):
-            cr.execute(
-                """
-                UPDATE stock_lot sl
-                   SET company_id = pt.company_id
-                  FROM product_product pp
-                  JOIN product_template pt ON pt.id = pp.product_tmpl_id
-                 WHERE sl.product_id = pp.id
-                   AND sl.company_id IS DISTINCT FROM pt.company_id
-                """
-            )
-
         # Branches must sort after their parent company: enterprise intercompany
         # lookup (_find_company_from_partner) takes the first company whose
         # partner is an ancestor of the order partner, ordered by (sequence,
@@ -5594,6 +5673,10 @@ def migrate(cr, version):
 
         clear_auxiliary_branch_vat(env, id_a, ids_b)
         step_done(env, "merge:%s:end" % id_a)
+
+    # A lot can be used by a branch of another parent, so its company only
+    # settles once every mapping merged: this cannot run inside the loop.
+    sync_shared_lot_companies(cr)
     # ========================================================================
     # MODE 1: STORE TO BRANCH (Single company with multi-store -> Multi-company branches)
     # ========================================================================
