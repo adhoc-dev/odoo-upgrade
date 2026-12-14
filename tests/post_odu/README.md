@@ -290,8 +290,9 @@ tomado antes del pase.
 
 `check` sale con exit 1 si una invariante falla, y también si no tiene valor:
 Odoo la saltea con una línea INFO y la deja en verde. Al final deja una línea
-`=== integrity: FAIL <invariante>: <detalle> ===` por cada falla, que es lo que
-lee el provider.
+`=== integrity: FAIL <archivo>::<invariante>: <detalle> ===` por cada falla, que es
+lo que lee el provider. Del archivo (`modules/<módulo>/tests/…`) saca el módulo, y
+del módulo el producto del aviso. `test_integrity_sh.py` fija ese formato.
 
 Esto choca con la ADR 0007 («el check es el único carril»): el *prepare* corre
 sobre la base de origen. El cambio se propone en la
