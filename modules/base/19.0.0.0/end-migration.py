@@ -1930,8 +1930,13 @@ def get_branch_marked_code(code):
     mismo que antes, y `2.1.1.01.012` -> `2.1.1.2.01.012` deja de saltar de
     grupo. Si el codigo no tiene encabezado que respetar, se antepone como
     siempre.
+
+    Un codigo sin puntos se devuelve tal cual: `get_next_available_code` lo
+    encuentra ocupado por la cuenta que se queda y le pone `.1`, `.2`.
     """
     parts = code.split(".")
+    if len(parts) == 1:
+        return code
     cut = 0
     while cut < len(parts) and len(parts[cut]) == 1:
         cut += 1
@@ -2067,7 +2072,7 @@ def merge_same_account(env, id_a, code, account_type, accounts):
         return accounts
 
     if account_type in ("asset_bank", "asset_cash"):
-        _logger.warning(
+        _logger.info(
             "SALTANDO MERGE de cuentas de liquidez con code=%s (ids=%s): "
             "son cuentas físicas distintas aunque compartan código",
             code,
@@ -2127,6 +2132,21 @@ def merge_same_account(env, id_a, code, account_type, accounts):
         return accounts
 
     _logger.info("FUSIONANDO CUENTAS: code=%s, ids=%s", code, accounts.ids)
+    # `is_monetary` (account_ux) depende de la cuenta y no de la compañía: queda
+    # en true solo si el tipo es monetario y todas las fusionadas lo tenían.
+    is_monetary = None
+    if "is_monetary" in env["account.account"]._fields:
+        values = accounts.mapped("is_monetary")
+        by_type = env["account.account"].new({"account_type": account_type}).is_monetary
+        is_monetary = by_type and all(values)
+        if len(set(values)) > 1:
+            _logger.info(
+                "is_monetary distinto al unificar code=%s ids=%s valores=%s: queda %s",
+                code,
+                accounts.ids,
+                values,
+                is_monetary,
+            )
     # La cuenta con asientos hasheados tiene que sobrevivir: `_action_merge`
     # conserva la primera del recordset, igual que el asistente interactivo.
     ordered = accounts.sorted(lambda a: a.id in hashed_account_ids, reverse=True)
@@ -2144,7 +2164,10 @@ def merge_same_account(env, id_a, code, account_type, accounts):
     with without_company_dependent_remap(env, "account.account") as fields:
         wizard._action_merge(ordered)
         remap_company_dependent_refs(env, fields, ordered[1:].ids, ordered[0].id)
-    return ordered[0]
+    kept = ordered[0]
+    if is_monetary is not None and kept.is_monetary != is_monetary:
+        kept.is_monetary = is_monetary
+    return kept
 
 
 def get_branch_tied_account_ids(cr, env, branch):
@@ -2237,17 +2260,25 @@ def consolidate_branch_accounts(cr, env, id_a):
     # contexto se lee el código de otra compañía.
     env = env(context=dict(env.context, allowed_company_ids=[id_a]))
     Account = env["account.account"].with_context(active_test=False)
-    by_code = {}
-    for account in Account.search(
+    accounts = Account.search(
         [
             ("company_ids", "child_of", [id_a]),
             ("company_ids.active", "=", True),
             ("code", "!=", False),
         ],
         order="code, id",
-    ):
+    )
+    by_code = {}
+    for account in accounts:
         by_code.setdefault(account.code, Account)
         by_code[account.code] |= account
+
+    # El -u corre sin `lang` y `name` se leería en en_US, que puede no ser el
+    # idioma de la base: el nombre se compara en todos los idiomas instalados.
+    names_by_id = {account.id: set() for account in accounts}
+    for lang, _lang_name in env["res.lang"].get_installed():
+        for account in accounts.with_context(lang=lang):
+            names_by_id[account.id].add(_normalize_account_name(account.name))
 
     merged = renumbered = 0
     for code, same_code in by_code.items():
@@ -2260,23 +2291,30 @@ def consolidate_branch_accounts(cr, env, id_a):
         # los códigos corridos (ej. su "IVA crédito fiscal" en el código que la
         # matriz usa para "IVA 2do Parráfo a favor"), y fusionarlas manda sus
         # apuntes e impuestos a otra cuenta. Sin `reconcile`, la que queda puede no
-        # ser conciliable y dejar partidas abiertas colgadas.
-        pairs = {}
+        # ser conciliable y dejar partidas abiertas colgadas. El nombre coincide
+        # si coincide en al menos un idioma instalado.
+        groups = []
         for account in same_code:
             key = (
-                _normalize_account_name(account.name),
                 account.account_type,
                 account.non_trade,
                 account.currency_id.id,
                 account.reconcile,
                 account.active,
             )
-            pairs.setdefault(key, Account)
-            pairs[key] |= account
+            names = names_by_id[account.id]
+            for group in groups:
+                if group["key"] == key and group["names"] & names:
+                    group["accounts"] |= account
+                    group["names"] |= names
+                    break
+            else:
+                groups.append({"key": key, "names": set(names), "accounts": account})
 
         survivors = Account
-        for (_name, account_type, *_rest), pair in pairs.items():
-            kept = merge_same_account(env, id_a, code, account_type, pair)
+        for group in groups:
+            pair = group["accounts"]
+            kept = merge_same_account(env, id_a, code, group["key"][0], pair)
             if len(kept) < len(pair):
                 merged += 1
             survivors |= kept
@@ -2289,10 +2327,10 @@ def consolidate_branch_accounts(cr, env, id_a):
             from_parent = survivors.filtered(lambda a: id_a in a.company_ids.ids)
             keeper = (from_parent or survivors).sorted("id")[0]
             for account in survivors - keeper:
-                # La sucursal no hereda el sufijo ".1": lleva una copia del
-                # primer segmento del código como marcador propio
-                # (ej. 1.1.10.00.002 -> 1.1.1.10.00.002), insertada donde no
-                # le cambia la categoría. Sigue siendo
+                # Con puntos, la sucursal lleva una copia del primer segmento
+                # del código como marcador propio (ej. 1.1.10.00.002 ->
+                # 1.1.1.10.00.002), insertada donde no le cambia la categoría.
+                # Sin puntos lleva el sufijo: 41101010 -> 41101010.1. Sigue siendo
                 # `get_next_available_code` el que garantiza que quede libre
                 # en todo el árbol — si el marcador también colisionara (no
                 # debería, es un namespace nuevo), cae al sufijo .1/.2 de

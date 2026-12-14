@@ -54,6 +54,30 @@ EXPECTED = {
             "code": "2.1.9.2.99.001",
             "reconcile": True,
         },
+        # Two income accounts with the same code and the same es_AR name, but a
+        # different en_US name: they must be merged, because the name is
+        # compared in every installed language. The merge moves the xmlid of the
+        # removed account to the kept one, so both refs end in one account with
+        # both companies. Only the main one was monetary, and an income account
+        # never is, so the merged one is not.
+        ref("upgrade_prepare_demo.account_merge_main_income"): {
+            "code": "99991001",
+            "company_ids": [ref("base.main_company"), ref("upgrade_prepare_demo.company_merge_b")],
+            "is_monetary": False,
+        },
+        ref("upgrade_prepare_demo.account_merge_branch_income"): {
+            "code": "99991001",
+            "company_ids": [ref("base.main_company"), ref("upgrade_prepare_demo.company_merge_b")],
+            "is_monetary": False,
+        },
+        # Cash accounts are never merged. The code has no dots, so the branch
+        # one gets a suffix and not a copy of the code (99991002.99991002).
+        ref("upgrade_prepare_demo.account_merge_main_cash"): {
+            "code": "99991002",
+        },
+        ref("upgrade_prepare_demo.account_merge_branch_cash"): {
+            "code": "99991002.1",
+        },
     },
     "account.journal": {
         # Rama "store -> company homonima": parte de company_id = Muebleria US

@@ -22,6 +22,22 @@ BRANCH_ACCOUNT_XMLID = "%s.account_merge_branch_reconcile" % MODULE
 CODE = "2.1.9.99.001"
 NAME = "Upgrade Merge Reconcile Case"
 
+# Same income account in both companies: the en_US name differs and the name in
+# an installed language is the same, so they must be merged. Only the main one
+# is monetary, and an income account is never monetary.
+LANG = "es_AR"
+INCOME_CODE = "99991001"
+INCOME_NAME = "Venta de prueba de fusion"
+MAIN_INCOME_XMLID = "%s.account_merge_main_income" % MODULE
+BRANCH_INCOME_XMLID = "%s.account_merge_branch_income" % MODULE
+
+# Two cash accounts with a code without dots: never merged, and the branch one
+# is renumbered with a suffix.
+CASH_CODE = "99991002"
+CASH_NAME = "Upgrade Merge Cash Case"
+MAIN_CASH_XMLID = "%s.account_merge_main_cash" % MODULE
+BRANCH_CASH_XMLID = "%s.account_merge_branch_cash" % MODULE
+
 
 def migrate(env):
     if "account.account" not in env:
@@ -58,6 +74,38 @@ def migrate(env):
         },
         "noupdate": True,
     }])
+
+    if not env["res.lang"].search_count([("code", "=", LANG)]):
+        env["res.lang"]._activate_lang(LANG)
+    for account_company, xmlid, en_name in (
+        (main_company, MAIN_INCOME_XMLID, INCOME_NAME),
+        (company, BRANCH_INCOME_XMLID, "Merge test sale"),
+    ):
+        env["account.account"].with_company(account_company)._load_records([{
+            "xml_id": xmlid,
+            "values": {
+                "name": en_name,
+                "code": INCOME_CODE,
+                "account_type": "income",
+                "company_ids": [(6, 0, [account_company.id])],
+            },
+            "noupdate": True,
+        }])
+        env.ref(xmlid).update_field_translations("name", {LANG: INCOME_NAME})
+    if "is_monetary" in env["account.account"]._fields:
+        env.ref(MAIN_INCOME_XMLID).is_monetary = True
+
+    for account_company, xmlid in ((main_company, MAIN_CASH_XMLID), (company, BRANCH_CASH_XMLID)):
+        env["account.account"].with_company(account_company)._load_records([{
+            "xml_id": xmlid,
+            "values": {
+                "name": CASH_NAME,
+                "code": CASH_CODE,
+                "account_type": "asset_cash",
+                "company_ids": [(6, 0, [account_company.id])],
+            },
+            "noupdate": True,
+        }])
 
     _logger.info(
         "Seeded the company-merge accounts case: company %s (ID: %s)", company.name, company.id
