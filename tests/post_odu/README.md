@@ -252,12 +252,10 @@ activas): se toma en la base de origen y se compara después del `-u`. Es el
 - Hereda de `oba.integrity.IntegrityCase`, que la corre desde
   `FIRST_TARGET_VERSION` (20 por defecto). En un salto anterior la comparación
   sigue en la UL de test, y la invariante saltea el *prepare* y el *check*. Al
-  pasar una UL a invariante, la UL conserva el upgrade type de esa versión.
-  Después de comparar sus avisos con los de la invariante en los primeros
-  requests, no se le saca: un `if` la saltea cuando
-  `request.first_original_database_id` es de la 18 o más. El provider corre las
-  invariantes solo desde ese origen, y una cadena que arranca antes quedaría sin
-  chequeo.
+  pasar una UL a invariante, se le saca el upgrade type de esa versión cuando
+  se mezcla la invariante: desde ahí compara solo la invariante. El provider
+  corre las invariantes solo si la cadena arranca en la 18 o más, así que una
+  cadena que arranca antes llega a esa versión sin el chequeo.
 - La versión es la de destino de la serie, que el provider pasa en
   `ODOO_UPG_DB_TARGET_VERSION`: el *prepare* corre en la base original, antes
   del primer salto. Sin la variable (runbot, una corrida local) el *prepare*
