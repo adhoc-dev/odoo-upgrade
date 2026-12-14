@@ -228,4 +228,29 @@ EXPECTED = {
             "country_id": ref("base.ar"),
         },
     },
+    "stock.lot": {
+        # COMPANY MERGE, rama merge_duplicate_lots: el mismo numero de serie
+        # cargado en dos companias, que es lo que la 18 permitia. En la 19 el
+        # lote de un producto compartido no tiene compania, y uno sin compania
+        # tiene que ser unico por producto y numero en toda la base, asi que los
+        # dos no pueden convivir. El script fusiona: queda el mas viejo (el de
+        # la main) y el otro se borra.
+        #
+        # El sobreviviente tiene que quedar SIN compania, que es la que la 19
+        # calcula desde el producto. Si viene con compania, el script dejo de
+        # alinearlos y vuelve el desvio contra lo que la 19 espera.
+        ref("upgrade_prepare_demo.lot_merge_keep"): {
+            "company_id": None,
+            "ref": "A-SIDE",
+        },
+        # Y aca esta el assert que discrimina: al fusionar, el xmlid del
+        # duplicado queda apuntando al sobreviviente, asi que esta ref tiene que
+        # resolver al lote de la main y traer SU referencia interna. Si la
+        # fusion no corrio, el xmlid sigue apuntando al lote de la sucursal y
+        # esto devuelve "B-SIDE".
+        ref("upgrade_prepare_demo.lot_merge_dup"): {
+            "ref": "A-SIDE",
+            "company_id": None,
+        },
+    },
 }

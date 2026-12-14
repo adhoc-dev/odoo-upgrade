@@ -5384,6 +5384,133 @@ def create_branch_receiptbooks(env, branch_company_ids):
     )
 
 
+def merge_duplicate_lots(cr):
+    """Merge the lots that share product and name, and say which ones resist.
+
+    v19 computes ``stock.lot.company_id`` from ``product_id.company_id``: with a
+    shared product every lot ends up with no company, and a lot with no company
+    has to be unique by product and name in the whole database
+    (``stock.lot._check_unique_lot``). v18 scoped that uniqueness per company,
+    so the same serial could live in two companies, and after the merge those
+    rows become duplicates that can no longer be edited, imported or received.
+
+    One lot per product and name, shared by every company, is what v19 expects,
+    and in these databases the two rows are the same physical unit: one company
+    made it and the other one received it. So the lot that holds the stock
+    survives (the oldest one when none does) and everything that pointed at its
+    twins is repointed at it.
+
+    A group where MORE THAN ONE lot still holds stock is not merged: that would
+    leave one serial with two units on hand. Those keep the company the merge
+    gave them, which is what keeps the constraint satisfied, and their ids come
+    back so the company sync leaves them alone.
+    """
+    if not util.table_exists(cr, "stock_lot"):
+        return []
+
+    cr.execute(
+        """
+        SELECT product_id, name, ARRAY_AGG(id ORDER BY id)
+          FROM stock_lot
+         GROUP BY product_id, name
+        HAVING COUNT(*) > 1
+        """
+    )
+    groups = cr.fetchall()
+    if not groups:
+        return []
+
+    candidate_ids = [lot_id for _product, _name, ids in groups for lot_id in ids]
+    stocked = set()
+    if util.table_exists(cr, "stock_quant"):
+        cr.execute(
+            """
+            SELECT DISTINCT q.lot_id
+              FROM stock_quant q
+              JOIN stock_location l ON l.id = q.location_id
+             WHERE q.lot_id = ANY(%s)
+               AND l.usage = 'internal'
+               AND q.quantity != 0
+            """,
+            [candidate_ids],
+        )
+        stocked = {row[0] for row in cr.fetchall()}
+
+    mapping = {}
+    kept_apart = []
+    for product_id, name, ids in groups:
+        with_stock = [lot_id for lot_id in ids if lot_id in stocked]
+        if len(with_stock) > 1:
+            kept_apart.append((product_id, name, with_stock))
+            continue
+        survivor = with_stock[0] if with_stock else ids[0]
+        for lot_id in ids:
+            if lot_id != survivor:
+                mapping[lot_id] = survivor
+
+    if mapping:
+        # An empty quant carries nothing and would land on the survivor as a
+        # second row for the same product, location and lot.
+        cr.execute(
+            """
+            DELETE FROM stock_quant
+             WHERE lot_id = ANY(%s)
+               AND quantity = 0
+               AND reserved_quantity = 0
+            """,
+            [list(mapping)],
+        )
+        util.replace_record_references_batch(cr, mapping, "stock.lot")
+        util.remove_records(cr, "stock.lot", list(mapping))
+        _logger.info(
+            "Merged %s duplicate lots into %s surviving ones",
+            len(mapping),
+            len(set(mapping.values())),
+        )
+
+    if kept_apart:
+        _logger.warning(
+            "%s lot numbers are held by more than one lot WITH STOCK of the same "
+            "product, so they were not merged and keep their company. Each one "
+            "has to be counted and merged by hand. First ones "
+            "(product_id, name, lots): %s",
+            len(kept_apart),
+            kept_apart[:10],
+        )
+
+    return [lot_id for _product, _name, ids in kept_apart for lot_id in ids]
+
+
+def sync_lot_companies(cr, keep_ids=()):
+    """Give every lot the company of its product, which is what v19 computes.
+
+    Runs after ``merge_duplicate_lots``, so by now at most one lot holds each
+    product and name and blanking them cannot create a duplicate. The lots that
+    could not be merged are the exception: they keep the company they have,
+    because two of them with no company would break the constraint.
+    """
+    if not util.column_exists(cr, "stock_lot", "company_id"):
+        return
+
+    cr.execute(
+        """
+        UPDATE stock_lot sl
+           SET company_id = pt.company_id
+          FROM product_product pp
+          JOIN product_template pt ON pt.id = pp.product_tmpl_id
+         WHERE sl.product_id = pp.id
+           AND sl.company_id IS DISTINCT FROM pt.company_id
+           AND NOT (sl.id = ANY(%s))
+        """,
+        [list(keep_ids)],
+    )
+    if cr.rowcount:
+        _logger.info(
+            "Aligned the company of %s lots with the company of their product",
+            cr.rowcount,
+        )
+
+
 def migrate(cr, version):
     env = util.env(cr)
     # Remapping a leave type recomputes the dates of approved leaves too.
@@ -5518,18 +5645,6 @@ def migrate(cr, version):
         if parent_id:
             set_users_default_company(env, parent_id)
 
-        if util.column_exists(cr, "stock_lot", "company_id"):
-            cr.execute(
-                """
-                UPDATE stock_lot sl
-                   SET company_id = pt.company_id
-                  FROM product_product pp
-                  JOIN product_template pt ON pt.id = pp.product_tmpl_id
-                 WHERE sl.product_id = pp.id
-                   AND sl.company_id IS DISTINCT FROM pt.company_id
-                """
-            )
-
         # Branches must sort after their parent company: enterprise intercompany
         # lookup (_find_company_from_partner) takes the first company whose
         # partner is an ancestor of the order partner, ordered by (sequence,
@@ -5594,6 +5709,11 @@ def migrate(cr, version):
 
         clear_auxiliary_branch_vat(env, id_a, ids_b)
         step_done(env, "merge:%s:end" % id_a)
+
+    # A lot can be used by a branch of another parent, so the duplicates and
+    # their companies only settle once every mapping merged: this cannot run
+    # inside the loop.
+    sync_lot_companies(cr, merge_duplicate_lots(cr))
     # ========================================================================
     # MODE 1: STORE TO BRANCH (Single company with multi-store -> Multi-company branches)
     # ========================================================================
