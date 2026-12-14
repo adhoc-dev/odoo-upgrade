@@ -7,8 +7,8 @@
 #
 # The odoo command comes from ODOO_BIN (default: odoo). Exit 1 when an invariant fails, and
 # also when one has no value saved: Odoo skips it with an INFO line and leaves it green.
-# The check ends with one "=== integrity: FAIL <invariant>: <detail> ===" line per failure,
-# which is what the provider reads.
+# The check ends with one "=== integrity: FAIL <file>::<invariant>: <detail> ===" line per
+# failure, which is what the provider reads: the file says the module the failure belongs to.
 set -o pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -47,9 +47,20 @@ import sys
 
 text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
 failed = False
-# A failure runs from Odoo's FAIL/ERROR line to the next log line
-for name, block in re.findall(
-    r"(?:FAIL|ERROR): (\w+)\.test_check\n(.*?)(?=^\d{4}-\d{2}-\d{2} |\Z)", text, re.M | re.S
+
+
+def invariant(module, name):
+    # <module>.tests.<file> is modules/<module>/tests/<file>.py
+    if re.fullmatch(r"\w+\.tests\.\w+", module or ""):
+        return "modules/%s.py::%s" % (module.replace(".", "/"), name)
+    return "%s.%s" % (module, name) if module else name
+
+
+# A failure runs from Odoo's FAIL/ERROR line, logged by the module of the test, to the next log line
+for module, name, block in re.findall(
+    r"(?:odoo\.upgrade\.(\w+\.tests\.\w+): )?(?:FAIL|ERROR): (\w+)\.test_check\n(.*?)(?=^\d{4}-\d{2}-\d{2} |\Z)",
+    text,
+    re.M | re.S,
 ):
     lines = [line for line in block.splitlines() if line.strip()]
     error = next((line for line in lines if re.match(r"\w[\w.]*: ", line)), "")
@@ -57,10 +68,12 @@ for name, block in re.findall(
     tail = re.search(r" : (.+)$", lines[-1]) if len(lines) > 1 else None
     message = tail.group(1) if tail else ""
     error = error.removesuffix(" : " + message) if message else error
-    print("=== integrity: FAIL %s: %s ===" % (name, "; ".join(filter(None, [message, error]))))
+    print("=== integrity: FAIL %s: %s ===" % (invariant(module, name), "; ".join(filter(None, [message, error]))))
     failed = True
 for key in re.findall(r"No value found for (\S+), skipping check", text):
-    print("=== integrity: FAIL %s: no value saved, nothing was compared ===" % key)
+    # The key is <module>.tests.<file>.<class>
+    module, _, name = key.rpartition(".")
+    print("=== integrity: FAIL %s: no value saved, nothing was compared ===" % invariant(module, name))
     failed = True
 sys.exit(1 if failed else 0)
 EOF_PY
