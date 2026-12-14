@@ -5,7 +5,8 @@ Old databases have two "Ciudad Autonoma de Buenos Aires" states: the standard
 replaced. Taxes of the same jurisdiction that point to different ids are not matched by the
 branch merge in ``end-migration.py`` nor by the tax checks, so the merge leaves them apart.
 
-The legacy state is left in place, unused: whether to archive it is a separate decision.
+Once nothing points to the legacy state it is deleted; ``res.country.state`` has no ``active``
+field, so it cannot be archived. If something still references it, it is kept.
 Idempotent: a second run finds nothing that still points to it.
 """
 
@@ -45,3 +46,4 @@ def migrate(cr, version):
     util.replace_record_references_batch(
         cr, {legacy_id: standard_id}, "res.country.state", replace_xmlid=False
     )
+    util.delete_unused(cr, "%s.%s" % LEGACY_XMLID)
