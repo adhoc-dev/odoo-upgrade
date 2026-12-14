@@ -26,8 +26,14 @@ import logging
 import requests
 
 from odoo import release
-from odoo.upgrade import util
-from oba import add_customer_note, log_message, request_context, set_breaks, timed
+from oba import (
+    add_customer_note,
+    log_message,
+    remove_modules_and_refresh_cache,
+    request_context,
+    set_breaks,
+    timed,
+)
 
 _logger = logging.getLogger(__name__)
 
@@ -52,13 +58,12 @@ def migrate(cr, version):
     run(cr, context)
 
 
-def run(cr, context, to_version=None, catalog=None, remove=util.remove_module):
+def run(cr, context, to_version=None, catalog=None):
     """The upgrade line, from the classification to the messages.
 
     :param context: the request context, with ``from_version`` and the position in the series
     :param to_version: the target version; the running Odoo by default
     :param catalog: callable(version) -> catalog or None; the endpoint by default
-    :param remove: callable(cr, module) that removes one module
     """
     catalog = catalog or module_states
     to_version = to_version or release.serie
@@ -94,8 +99,7 @@ def run(cr, context, to_version=None, catalog=None, remove=util.remove_module):
     if to_remove:
         dependents = installed_dependents(cr, to_remove)
         # deepest dependents first, as the uninstall would take them along
-        for name in dependents[::-1] + to_remove:
-            remove(cr, name)
+        remove_modules_and_refresh_cache(cr, dependents[::-1] + to_remove)
         message = ["Módulos desinstalados: %s" % to_remove]
         if dependents:
             message.append("Dependientes desinstalados: %s" % dependents)

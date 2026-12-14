@@ -32,7 +32,15 @@ import logging
 
 from odoo import release
 from odoo.upgrade import util
-from oba import add_customer_note, log_message, request_context, set_breaks, should_run, timed
+from oba import (
+    add_customer_note,
+    log_message,
+    remove_modules_and_refresh_cache,
+    request_context,
+    set_breaks,
+    should_run,
+    timed,
+)
 
 _logger = logging.getLogger(__name__)
 
@@ -80,9 +88,8 @@ def _check_modules(cr):
         return migrated
 
     # end-900 does not know them: they have no version in the module catalog.
-    for name in missing:
-        _logger.info("Removing the personalization module %s: it has no code in this version", name)
-        util.remove_module(cr, name)
+    _logger.info("Removing the personalization modules %s: they have no code in this version", missing)
+    remove_modules_and_refresh_cache(cr, missing)
 
     context = request_context(cr)
     if (context.get("parameters") or {}).get("ignore_personalizations_check"):

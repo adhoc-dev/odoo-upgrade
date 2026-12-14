@@ -60,6 +60,10 @@ def __getattr__(name):
         from . import module_changes
 
         return getattr(module_changes, name)
+    if name == "remove_modules_and_refresh_cache":
+        from . import uninstall
+
+        return uninstall.remove_modules_and_refresh_cache
     if name == "apply_field_changes":
         from . import field_changes
 

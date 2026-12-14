@@ -1,7 +1,7 @@
 """The upgrade line "Módulos no disponibles" as a migration script, case by case.
 
 The tests create and drop their own Postgres database with the tables the script touches.
-The catalog is a dict per version and the removal is recorded instead of run, so they need
+The catalog is a dict per version and the uninstall is recorded instead of run, so they need
 no network and no Odoo running, only importable.
 
     /home/odoo/venv/bin/python modules/base/tests/test_uninstall_not_available_modules.py
@@ -147,12 +147,13 @@ class NotAvailableModulesCase(unittest.TestCase):
         self.catalog_calls.append(version)
         return CATALOGS.get(version)
 
-    def remove(self, cr, name):
-        self.removed.append(name)
-        cr.execute("DELETE FROM ir_module_module WHERE name = %s", (name,))
+    def remove_modules_and_refresh_cache(self, cr, names):
+        self.removed += names
+        cr.execute("DELETE FROM ir_module_module WHERE name IN %s", (tuple(names),))
 
     def run_script(self, to_version="19.0", **overrides):
-        script.run(self.cr, self.context(**overrides), to_version=to_version, catalog=self.catalog, remove=self.remove)
+        with mock.patch.object(script, "remove_modules_and_refresh_cache", self.remove_modules_and_refresh_cache):
+            script.run(self.cr, self.context(**overrides), to_version=to_version, catalog=self.catalog)
 
     def logs(self, kind="log"):
         self.cr.execute("SELECT payload FROM %s WHERE kind = %%s ORDER BY id" % OUTPUT, (kind,))
@@ -286,9 +287,7 @@ class TestClassification(NotAvailableModulesCase):
             return CATALOGS[version]
 
         with self.assertLogs(script._logger, "ERROR"):
-            script.run(
-                self.cr, self.context(is_first_in_series=False), to_version="19.0", catalog=catalog, remove=self.remove
-            )
+            script.run(self.cr, self.context(is_first_in_series=False), to_version="19.0", catalog=catalog)
         self.assertEqual(self.removed, [])
         (breaks,) = self.logs("breaks")
         self.assertIn("timeout", breaks["message"])
