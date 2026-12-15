@@ -29,6 +29,13 @@ LEAF = re.compile(
 # What the customer note is shown: how many invalid conditions and a sample of them.
 SAMPLE_SIZE = 50
 
+# Labels of the fields of account.move and sale.order, taken from the 19.0 database: a field
+# that 20 no longer has leaves nothing to read its label from. Written by
+# scripts/pre_odoo/190_200/020-backup_sale_order_type_field_labels.py, on the other side of
+# the pass.
+LABEL_BACKUP_TABLE = "sale_order_type_automation_field_label_bu"
+LABEL_LANG = "es_AR"
+
 
 def _fix_operator(operator):
     if operator in OPERATOR_SPELLINGS:
@@ -73,6 +80,43 @@ def _path_exists(env, model_name, path):
 def _missing_fields(env, model_name, raw):
     paths = {match.group("field") for match in LEAF.finditer(raw)}
     return sorted(path for path in paths if not _path_exists(env, model_name, path))
+
+
+def _label_lang(env):
+    """The Spanish the database has installed (es_AR first), or None: asking for a language
+    that is not installed raises, and a migration must not stop for a label."""
+    codes = env["res.lang"].search([("active", "=", True)]).mapped("code")
+    if LABEL_LANG in codes:
+        return LABEL_LANG
+    return next((code for code in sorted(codes) if code.startswith("es_")), None)
+
+
+def _path_label(env, model_name, path, labels, lang=None):
+    """Return the label of ``path`` (``checked``, ``partner_id.foo``) for the customer note.
+
+    The fields that 20 still has give their own label, in Spanish; the first one it does not
+    have gives the one saved from 19.0, and what follows it (nothing can be resolved past a
+    missing field) keeps the technical name. Anything without a label is shown by its
+    technical name, never empty: the note falls back to that anyway.
+    """
+    names = path.split(".")
+    parts = []
+    model = env[model_name]
+    for index, name in enumerate(names):
+        if name not in model._fields:
+            parts.append(labels.get((model._name, name)) or name)
+            parts.extend(names[index + 1 :])
+            break
+        field = model._fields[name]
+        fields_model = model.with_context(lang=lang) if lang else model
+        string = fields_model.fields_get([name], attributes=["string"])[name]["string"]
+        parts.append(string or name)
+        if field.relational:
+            model = env[field.comodel_name]
+        else:
+            parts.extend(names[index + 1 :])
+            break
+    return " / ".join(parts)
 
 
 @timed
@@ -134,6 +178,16 @@ def migrate(cr, version):
     env = util.env(cr)
     rewritten = 0
     invalid = []
+
+    # Only the labels are optional: without the table the note still lists the technical
+    # names, so it is not a reason not to emit. It means nobody ran the pre-odoo.
+    labels = {}
+    has_labels = util.table_exists(cr, LABEL_BACKUP_TABLE)
+    if has_labels:
+        cr.execute(SQL("SELECT model, name, label FROM %s", SQL.identifier(LABEL_BACKUP_TABLE)))
+        labels = {(model, name): label for model, name, label in cr.fetchall()}
+    else:
+        _logger.warning("%s does not exist: the note will show the technical names", LABEL_BACKUP_TABLE)
 
     for column in columns:
         model_name = DOMAIN_FIELDS[column]
@@ -198,12 +252,26 @@ def migrate(cr, version):
                 " (seeded e2e case: kept on purpose)" if type_id in seeded_ids else "",
             )
             if type_id not in seeded_ids:
-                invalid.append((type_id, column, missing))
+                invalid.append((type_id, column, model_name, missing))
 
     names = {
         t.id: t.display_name
         for t in env["sale.order.type"].browse([item[0] for item in invalid])
     }
+
+    lang = _label_lang(env) if has_labels else None
+
+    def _item(type_id, column, model_name, missing):
+        item = {
+            "tipo": names.get(type_id),
+            "campo": column,
+            "campos_inexistentes": missing,
+        }
+        if has_labels:
+            # Same order as campos_inexistentes.
+            item["etiquetas"] = [_path_label(env, model_name, path, labels, lang) for path in missing]
+        return item
+
     # Also with zero: the message can say that nothing is left to fix. Not emitted above only
     # when nobody could look (a model or a column is missing).
     add_customer_note(
@@ -211,13 +279,9 @@ def migrate(cr, version):
         {
             "saved_domains_rewritten": rewritten,
             "saved_domains_invalid_total": len(invalid),
-            "saved_domains_invalid": [
-                {
-                    "tipo": names.get(type_id),
-                    "campo": column,
-                    "campos_inexistentes": missing,
-                }
-                for type_id, column, missing in invalid[:SAMPLE_SIZE]
-            ],
+            "saved_domains_invalid": [_item(*entry) for entry in invalid[:SAMPLE_SIZE]],
         },
     )
+    if has_labels:
+        # Whoever reports drops the backup, or it travels to the next jump.
+        cr.execute(SQL("DROP TABLE %s", SQL.identifier(LABEL_BACKUP_TABLE)))

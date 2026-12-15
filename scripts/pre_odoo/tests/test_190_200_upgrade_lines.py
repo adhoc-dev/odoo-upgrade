@@ -29,6 +29,7 @@ def _load_script(filename):
 
 followup_levels = _load_script("030-backup_followup_levels.py")
 followup_move_lines = _load_script("031-backup_followup_move_lines.py")
+field_labels = _load_script("020-backup_sale_order_type_field_labels.py")
 
 
 class TestBackupFollowupLevels(OldDatabaseCase):
@@ -193,6 +194,47 @@ class TestBackupFollowupMoveLines(OldDatabaseCase):
         self.write_context()
         followup_move_lines.migrate(self.cr, "19.0")
         self.assertEqual(self.rows("SELECT to_regclass('account_move_line_followup_bu')"), [(None,)])
+
+
+class TestBackupSaleOrderTypeFieldLabels(OldDatabaseCase):
+    TABLES = """
+        CREATE TABLE ir_model_fields (id serial PRIMARY KEY, model varchar, name varchar, field_description jsonb);
+        INSERT INTO ir_model_fields (model, name, field_description) VALUES
+            ('account.move', 'checked', '{"en_US": "Reviewed", "es_AR": "Revisado"}'),
+            ('sale.order', 'require_payment', '{"en_US": "Online Payment", "es_419": "Pago en línea"}'),
+            ('account.move', 'ref', '{"en_US": "Reference"}'),
+            ('res.partner', 'name', '{"en_US": "Name", "es_AR": "Nombre"}');
+    """
+
+    def backup(self):
+        return self.rows("SELECT model, name, label FROM sale_order_type_automation_field_label_bu ORDER BY model, name")
+
+    def test_backs_up_the_label_of_the_fields_of_the_two_models(self):
+        self.install("sale_order_type_automation")
+        self.write_context()
+        field_labels.migrate(self.cr, "19.0")
+        self.assertEqual(
+            self.backup(),
+            [
+                # Spanish first, then English; other models are left out.
+                ("account.move", "checked", "Revisado"),
+                ("account.move", "ref", "Reference"),
+                ("sale.order", "require_payment", "Pago en línea"),
+            ],
+        )
+
+    def test_second_run_backs_up_the_same(self):
+        self.install("sale_order_type_automation")
+        self.write_context()
+        field_labels.migrate(self.cr, "19.0")
+        before = self.backup()
+        field_labels.migrate(self.cr, "19.0")
+        self.assertEqual(self.backup(), before)
+
+    def test_nothing_without_sale_order_type_automation(self):
+        self.write_context()
+        field_labels.migrate(self.cr, "19.0")
+        self.assertEqual(self.rows("SELECT to_regclass('sale_order_type_automation_field_label_bu')"), [(None,)])
 
 
 if __name__ == "__main__":
