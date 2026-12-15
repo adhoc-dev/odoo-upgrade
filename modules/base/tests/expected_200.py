@@ -89,6 +89,19 @@
 #
 # Solo se declara el estado esperado DESPUES del -u (ADR 0007).
 
+# == base/20.0.0.0/pre-020-currency_rates_one_day_back.py ==
+#
+# La transformacion: en 20 Odoo usa una cotizacion recien desde el dia siguiente a
+# su fecha; en 19 tambien la usaba ese mismo dia. El script le resta un dia a todas
+# las cotizaciones para que rijan los mismos dias que en 19.
+#
+#   cotizacion de una company, con el dia anterior ocupado  -> un dia menos
+#   cotizacion sin company                                  -> un dia menos
+#
+# Los siembra tests/pre_odu/base/190_200/040-currency_rates_one_day_back.py.
+#
+# Solo se declara el estado esperado DESPUES del -u (ADR 0007).
+
 EXPECTED = {
     "ir.filters": {
         # La condicion sobre el campo roto queda como siempre falsa: en un OR,
@@ -431,6 +444,23 @@ EXPECTED = {
         company_ref(4, "account.account_common_572"): {
             "active": True,
             "parent_id": company_ref(4, "account.account_group_572"),
+        },
+    },
+    "res.currency.rate": {
+        # Parte del 09/03. Si queda en el 09, el script no corrio y en 20 la
+        # cotizacion rige desde el 10 en vez del 09.
+        ref("upgrade_prepare_demo.rate_one_day_back_company_09"): {
+            "name": "2001-03-08",
+        },
+        # Parte del 10/03, con el 09 ocupado por la otra. Si el -u corta por la
+        # unique, el script movio fila por fila sin el paso intermedio.
+        ref("upgrade_prepare_demo.rate_one_day_back_company_10"): {
+            "name": "2001-03-09",
+        },
+        # Sin company, parte del 10/03/1990. Si queda en el 10, el script solo movio
+        # las cotizaciones de las companies.
+        ref("upgrade_prepare_demo.rate_one_day_back_no_company_10"): {
+            "name": "1990-03-09",
         },
     },
 }
