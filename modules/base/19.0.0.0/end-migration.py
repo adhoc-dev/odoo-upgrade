@@ -4279,7 +4279,8 @@ def move_user_defaults_to_parent(cr, id_a):
 
 
 def align_order_type_invoice_company(cr):
-    """Fija invoice_company_id de sale.order.type a la company de su diario.
+    """Fija invoice_company_id de sale.order.type y purchase.order.type a la
+    company de su diario.
 
     El order type se comparte desde la parent, pero la factura se emite en la
     company del diario. Si invoice_company_id apunta a otra company, Odoo tira
@@ -4290,28 +4291,35 @@ def align_order_type_invoice_company(cr):
     Vivía inline en migrate_standard_fields, así que solo corría en COMPANY
     MERGE; en STORE TO BRANCH los order types quedaban con el diario de la
     sucursal y invoice_company_id en la parent.
+
+    purchase.order.type pasa lo mismo: purchase_order_type_ux le agrega
+    invoice_company_id y lo completa con la company del diario en su migración
+    19.0.1.1.0, durante el -u, o sea ANTES de que STORE TO BRANCH mueva el
+    diario a la sucursal.
     """
-    if not table_exists(cr, "sale_order_type"):
-        return
-    if not (
-        util.column_exists(cr, "sale_order_type", "invoice_company_id")
-        and util.column_exists(cr, "sale_order_type", "journal_id")
-    ):
-        return
-    cr.execute(
-        """
-        UPDATE sale_order_type sot
-           SET invoice_company_id = aj.company_id
-          FROM account_journal aj
-         WHERE aj.id = sot.journal_id
-           AND sot.journal_id IS NOT NULL
-           AND sot.invoice_company_id IS DISTINCT FROM aj.company_id
-        """
-    )
-    _logger.info(
-        "Alineado invoice_company_id a la company del diario en %s sale.order.type",
-        cr.rowcount,
-    )
+    for order_type_table in ("sale_order_type", "purchase_order_type"):
+        if not table_exists(cr, order_type_table):
+            continue
+        if not (
+            util.column_exists(cr, order_type_table, "invoice_company_id")
+            and util.column_exists(cr, order_type_table, "journal_id")
+        ):
+            continue
+        cr.execute(
+            f"""
+            UPDATE {order_type_table} sot
+               SET invoice_company_id = aj.company_id
+              FROM account_journal aj
+             WHERE aj.id = sot.journal_id
+               AND sot.journal_id IS NOT NULL
+               AND sot.invoice_company_id IS DISTINCT FROM aj.company_id
+            """
+        )
+        _logger.info(
+            "Alineado invoice_company_id a la company del diario en %s registros de %s",
+            cr.rowcount,
+            order_type_table,
+        )
 
 
 def move_order_types_to_warehouse_company(cr):
@@ -4428,39 +4436,50 @@ def move_order_types_to_warehouse_company(cr):
 
 
 def clean_order_type_inconsistent_refs(cr):
-    """Limpia journal_id / warehouse_id de sale.order.type que crucen companies.
+    """Limpia journal_id / warehouse_id de los order types que crucen companies.
 
-    - journal_id: solo es problemático si su company NO coincide con
-      invoice_company_id. Un diario de la sucursal ES consistente cuando
-      align_order_type_invoice_company ya corrió, así que se conserva.
-    - warehouse_id: company_id del order type queda en la parent, pero el
-      almacén puede haber quedado en una sucursal. Ese cruce rompe
-      _check_company al crear la OV desde la parent.
+    - journal_id (sale.order.type y purchase.order.type): solo es problemático
+      si su company NO coincide con invoice_company_id. Un diario de la sucursal
+      ES consistente cuando align_order_type_invoice_company ya corrió, así que
+      se conserva.
+    - warehouse_id (solo sale.order.type): company_id del order type queda en la
+      parent, pero el almacén puede haber quedado en una sucursal. Ese cruce
+      rompe _check_company al crear la OV desde la parent.
 
     En ambos casos se pone NULL para que Odoo elija el registro por defecto de
     la company activa. Igual que align_order_type_invoice_company, vivía inline
     en migrate_standard_fields y no corría en STORE TO BRANCH.
     """
-    if not table_exists(cr, "sale_order_type"):
-        return
+    for order_type_table in ("sale_order_type", "purchase_order_type"):
+        if not (
+            table_exists(cr, order_type_table)
+            and util.column_exists(cr, order_type_table, "invoice_company_id")
+            and util.column_exists(cr, order_type_table, "journal_id")
+        ):
+            continue
+        cr.execute(
+            f"""
+            UPDATE {order_type_table} sot
+               SET journal_id = NULL
+             WHERE sot.journal_id IS NOT NULL
+               AND sot.invoice_company_id IS NOT NULL
+               AND EXISTS (
+                   SELECT 1
+                     FROM account_journal aj
+                    WHERE aj.id = sot.journal_id
+                      AND aj.company_id != sot.invoice_company_id
+               )
+            """
+        )
+        _logger.info(
+            "Limpiado journal_id inconsistente en %s registros de %s",
+            cr.rowcount,
+            order_type_table,
+        )
 
-    cr.execute(
-        """
-        UPDATE sale_order_type sot
-           SET journal_id = NULL
-         WHERE sot.journal_id IS NOT NULL
-           AND sot.invoice_company_id IS NOT NULL
-           AND EXISTS (
-               SELECT 1
-                 FROM account_journal aj
-                WHERE aj.id = sot.journal_id
-                  AND aj.company_id != sot.invoice_company_id
-           )
-        """
-    )
-    _logger.info("Limpiado journal_id inconsistente en %s sale.order.type", cr.rowcount)
-
-    if util.column_exists(cr, "sale_order_type", "warehouse_id"):
+    if table_exists(cr, "sale_order_type") and util.column_exists(
+        cr, "sale_order_type", "warehouse_id"
+    ):
         cr.execute(
             """
             UPDATE sale_order_type sot

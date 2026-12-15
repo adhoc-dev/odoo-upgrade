@@ -75,6 +75,21 @@ EXPECTED = {
             "company_id": ref("base.main_company"),
         },
     },
+    "purchase.order.type": {
+        # Rama "tipo de compra con el diario de un store": el diario se va a la
+        # sucursal, pero el tipo no tiene store_id propio y se queda en la main
+        # company. purchase_order_type_ux le fija invoice_company_id a la
+        # company del diario durante el -u (la main, que es donde el diario
+        # todavia esta), asi que sin align_order_type_invoice_company el tipo
+        # factura con la parent contra un diario de la sucursal y Odoo corta
+        # por companies inconsistentes (T-126734). Si invoice_company_id queda
+        # en la main company, la alineacion no recorrio purchase_order_type; si
+        # el diario aparece vacio, la limpieza lo borro por error.
+        ref("upgrade_prepare_demo.purchase_type_store_to_branch"): {
+            "invoice_company_id": ref("upgrade_prepare_demo.company_store_to_branch"),
+            "journal_id": ref("upgrade_prepare_demo.journal_store_to_branch"),
+        },
+    },
     "stock.warehouse": {
         # Preservacion en el otro modelo con store_id propio: el almacen de la
         # main company nunca tuvo store, asi que se queda donde esta. En la base

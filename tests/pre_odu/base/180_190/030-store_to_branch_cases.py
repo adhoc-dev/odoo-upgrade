@@ -113,6 +113,23 @@ def migrate(env):
         "noupdate": True,
     }])
 
+    # 4. Tipo de compra con el diario del store. purchase.order.type no tiene
+    #    store_id propio: queda en la main company, y su invoice_company_id (que
+    #    purchase_order_type_ux agrega en 19 y completa con la company del
+    #    diario durante el -u) apunta a la main. Cuando STORE TO BRANCH mueve el
+    #    diario a la sucursal, el tipo tiene que seguirlo en invoice_company_id
+    #    (T-126734). Si no existe purchase_order_type, no aplica.
+    if "purchase.order.type" in env and "journal_id" in env["purchase.order.type"]._fields:
+        env["purchase.order.type"]._load_records([{
+            "xml_id": "upgrade_prepare_demo.purchase_type_store_to_branch",
+            "values": {
+                "name": "Upgrade Store To Branch",
+                "company_id": main_company.id,
+                "journal_id": env.ref("upgrade_prepare_demo.journal_store_to_branch").id,
+            },
+            "noupdate": True,
+        }])
+
     _logger.info(
         "Seeded the store-to-branch case: store %s (ID: %s) -> company %s (ID: %s)",
         NAME, store.id, company.name, company.id,
