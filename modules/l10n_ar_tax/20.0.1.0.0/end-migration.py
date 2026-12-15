@@ -15,9 +15,8 @@ def migrate(cr, version):
 
     Odoo deletes its ir.model when the module is updated, but not its table: the model is no longer
     in the registry, so the table and what points to it stay behind. This runs after every
-    post-migration, so the modules that added columns to the old lines (l10n_ar_arba_ws,
-    l10n_ar_tax_backward_compatibility) have to read them in their post-migration, through
-    l10n_ar_payment_withholding_map_bu, which stays.
+    post-migration, so a module that added columns to the old lines (l10n_ar_arba_ws) has to
+    read them in its post-migration, through l10n_ar_payment_withholding_map_bu, which stays.
     """
     _logger.info("Running end-migration for l10n_ar_tax version %s", version)
     if not util.table_exists(cr, "l10n_ar_payment_withholding"):

@@ -11,8 +11,7 @@ _logger = logging.getLogger(__name__)
 # after the post-migrations, so it is still there when this runs.
 OLD_TABLE = "l10n_ar_payment_withholding"
 NEW_TABLE = "account_payment_withholding_line"
-# Old line -> new line, kept for the modules that added columns to the old lines
-# (l10n_ar_arba_ws, l10n_ar_tax_backward_compatibility).
+# Old line -> new line, kept for the module that added columns to the old lines (l10n_ar_arba_ws).
 MAP_TABLE = "l10n_ar_payment_withholding_map_bu"
 
 
