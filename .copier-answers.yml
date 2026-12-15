@@ -1,0 +1,42 @@
+# Do NOT update manually; changes here will be overwritten by Copier
+_commit: 0640139
+_src_path: https://github.com/ingadhoc/addons-repo-template.git
+description: odoo-upgrade
+gitignore_extra:
+- '*.so'
+- .Python
+- env/
+- bin/
+- build/
+- develop-eggs/
+- dist/
+- eggs/
+- lib64/
+- parts/
+- sdist/
+- var/
+- '*.egg-info/'
+- .installed.cfg
+- '*.egg'
+- pip-log.txt
+- pip-delete-this-directory.txt
+- htmlcov/
+- .tox/
+- .coverage
+- .cache
+- nosetests.xml
+- coverage.xml
+- '*.mo'
+- .mr.developer.cfg
+- .project
+- .pydevproject
+- .ropeproject
+- '*.log'
+- docs/_build/
+- .idea/
+is_private: true
+name: odoo-upgrade
+org: ingadhoc
+repo_type: main
+slug: odoo-upgrade
+
