@@ -33,6 +33,7 @@ sys.path.insert(0, os.path.join(REPO, "lib"))
 import psycopg2  # noqa: E402
 from odoo import release  # noqa: E402
 
+from oba.customer_note import TABLE as NOTES  # noqa: E402
 from oba.output import TABLE as OUTPUT  # noqa: E402
 from oba.request_context import PARAMETER  # noqa: E402
 
@@ -65,7 +66,7 @@ class DocumentJournalsWithoutVatCase(unittest.TestCase):
         self.cr = self.conn.cursor()
         self.cr.execute(
             "DROP TABLE IF EXISTS account_journal, res_company, res_partner, ir_module_module, "
-            "ir_config_parameter, %s" % OUTPUT
+            "ir_config_parameter, %s, %s" % (OUTPUT, NOTES)
         )
         self.cr.execute(
             """
@@ -80,7 +81,7 @@ class DocumentJournalsWithoutVatCase(unittest.TestCase):
             );
             CREATE TABLE account_journal (
                 id serial PRIMARY KEY,
-                name varchar NOT NULL,
+                name jsonb NOT NULL,
                 type varchar NOT NULL,
                 active boolean NOT NULL DEFAULT true,
                 company_id integer REFERENCES res_company (id),
@@ -111,17 +112,24 @@ class DocumentJournalsWithoutVatCase(unittest.TestCase):
         )
         return self.cr.fetchone()[0]
 
-    def journal(self, company_id, type="sale", use_documents=True, active=True):
+    def journal(self, company_id, type="sale", use_documents=True, active=True, name=None):
         self.cr.execute(
             "INSERT INTO account_journal (name, type, active, company_id, l10n_latam_use_documents) "
-            "VALUES (%s, %s, %s, %s, %s) RETURNING id",
-            ("%s journal" % type, type, active, company_id, use_documents),
+            "VALUES (%s::jsonb, %s, %s, %s, %s) RETURNING id",
+            (json.dumps({"en_US": name or "%s journal" % type}), type, active, company_id, use_documents),
         )
         return self.cr.fetchone()[0]
 
     def run_script(self, target=19, version="18.0.1.0.0"):
         with mock.patch.object(release, "version_info", (target, 0, 0, "final", 0, "")):
             script.migrate(self.cr, version)
+
+    def notes(self):
+        self.cr.execute("SELECT to_regclass(%s)", (NOTES,))
+        if not self.cr.fetchone()[0]:
+            return {}
+        self.cr.execute("SELECT key, value FROM %s" % NOTES)
+        return dict(self.cr.fetchall())
 
     def warnings(self):
         self.cr.execute("SELECT payload FROM %s WHERE kind = 'log' ORDER BY id" % OUTPUT)
@@ -172,6 +180,37 @@ class DocumentJournalsWithoutVatCase(unittest.TestCase):
         [warning] = self.warnings()
         self.assertIn("[%s, %s]" % (sale_id, purchase_id), warning["message"])
         self.assertIn("1 companies", warning["message"])
+
+    def test_the_note_lists_every_journal_with_its_company_and_type(self):
+        """What the customer note renders: one row per journal, and the type in its own words."""
+        company = self.company("Auxiliar")
+        self.journal(company, name="Ventas Preimpreso")
+        self.journal(company, type="purchase", name="Compras Auxiliar")
+        self.run_script()
+        notes = self.notes()
+        self.assertEqual(notes["diarios_documentos_sin_cuit_total"], 2)
+        self.assertEqual(
+            notes["diarios_documentos_sin_cuit"],
+            [
+                {"compania": "Auxiliar", "diario": "Ventas Preimpreso", "tipo": "Ventas"},
+                {"compania": "Auxiliar", "diario": "Compras Auxiliar", "tipo": "Compras"},
+            ],
+        )
+
+    def test_the_note_is_emitted_empty_when_nothing_matches(self):
+        """Otherwise the note would render what an earlier jump left in the table."""
+        company = self.company("Matriz", vat="30123456789")
+        self.journal(company)
+        self.run_script()
+        notes = self.notes()
+        self.assertEqual(notes["diarios_documentos_sin_cuit_total"], 0)
+        self.assertEqual(notes["diarios_documentos_sin_cuit"], [])
+
+    def test_a_skipped_run_writes_no_note(self):
+        company = self.company("Auxiliar")
+        self.journal(company)
+        self.run_script(target=19, version="19.0.1.0.0")
+        self.assertEqual(self.notes(), {})
 
     def test_minor_update_is_skipped(self):
         company = self.company("Auxiliar")

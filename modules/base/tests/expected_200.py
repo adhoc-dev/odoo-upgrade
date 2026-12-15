@@ -533,6 +533,11 @@ AN_ABSENCE = (
     "aca habria que sembrar un xmlid en cada item del menu de un sitio y declarar el conjunto "
     "child_id del menu raiz, y antes confirmar que la base canonica tiene website instalado."
 )
+CUSTOMER_NOTE = (
+    "No cambia datos: avisa en el log y deja los valores que renderiza la customer note con "
+    "add_customer_note. Este carril verifica el estado de los modelos, no esa tabla: lo cubre su "
+    "test de modules/base/tests/test_document_journals_without_vat.py."
+)
 TASK_FOR_PROVIDER = (
     "No cambia datos: lee y renderiza, y deja un aviso y una fila para que el proveedor cree una tarea "
     "(create_record_provider). Un EXPECTED declara el valor de un registro y no puede decir eso. Lo cubre "
@@ -560,7 +565,7 @@ NO_CHECK = {
     "end-200-replace_success_upgrade_message.py": PENDING,
     "end-210-check_personalizations.py": PENDING,
     "end-230-drop_variant_preselect_parameter.py": GONE,
-    "end-250-check_document_journals_without_vat.py": ONLY_WARNS,
+    "end-250-check_document_journals_without_vat.py": CUSTOMER_NOTE,
     "end-250-check_partner_state_fields.py": ONLY_WARNS,
     "end-250-check_preprinted_remito_templates.py": TASK_FOR_PROVIDER,
     "end-890-check_delayed_views.py": ONLY_WARNS,
