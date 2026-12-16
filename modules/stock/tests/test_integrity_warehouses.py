@@ -6,6 +6,8 @@ class TestWarehouses(IntegrityCase):
 
     message = "Los almacenes activos o archivados cambiaron en la actualización"
     TABLE = "stock_warehouse"
+    # As the upgrade line it replaces: a change of warehouses is not a problem of the upgrade
+    LEVEL = "info"
 
     def invariant(self, upto):
         self.env.cr.execute(

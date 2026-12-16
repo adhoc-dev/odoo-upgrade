@@ -38,6 +38,15 @@ class IntegrityCase(testing.IntegrityCase, abstract=True):
     # ``invariant(upto)`` only counts the rows up to it: what the -u creates (the data of a module
     # it installs, the demo data on runbot) is not a change of the data that was there.
     TABLE = None
+    # How the provider logs a failure: "warning", or "info" for an invariant that only informs.
+    # The message carries the level, because integrity.sh only reads the log of the test.
+    LEVEL = "warning"
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        assert cls.LEVEL in ("warning", "info"), "LEVEL of %s: 'warning' or 'info'" % cls.__name__
+        if cls.LEVEL != "warning" and not cls.message.startswith("[%s] " % cls.LEVEL):
+            cls.message = "[%s] %s" % (cls.LEVEL, cls.message)
 
     def prepare(self):
         if not self.TABLE:
