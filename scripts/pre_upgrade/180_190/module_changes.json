@@ -1,6 +1,7 @@
 {
     "merge_modules": [
         ["l10n_ar_tax_ratio", "l10n_ar_tax"],
+        ["l10n_ar_tax_santa_fe", "l10n_ar_tax"],
         ["sale_exceptions_ignore_approve", "sale_exception_ux"],
         ["sale_three_discounts", "sale_triple_discount"],
         ["l10n_ar_stock_custom", "l10n_ar_stock"],
