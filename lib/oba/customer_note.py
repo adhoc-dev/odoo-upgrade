@@ -20,9 +20,13 @@ import logging
 import os
 import sys
 
+from .output import has_runner
+
 _logger = logging.getLogger(__name__)
 
 TABLE = "oba_upgrade_customer_note"
+# The runner of the provider sets it on the -u, also when it could not create its table.
+RUN_ID_ENV = "SAAS_UPGRADE_RUN_ID"
 
 _INSERT = """
     INSERT INTO {table} (key, value, module, script, created_at)
@@ -43,6 +47,10 @@ def add_customer_note(cr, values):
     The message reads them by the names it renders, so nothing here says which note they
     belong to. Two runs of the same script overwrite the same rows, and so does another
     script that writes the same name: the last one wins.
+
+    The log always says the names. Without a request (runbot, a local ``-u``) it also says
+    the values, so the note can be checked against the seeded cases; in a provider run they
+    are the customer's data and stay out of it.
 
     :param cr: migration cursor, on the customer's database
     :param values: what the message renders, as a JSON-serializable dict. Its keys are the
@@ -83,6 +91,14 @@ def add_customer_note(cr, values):
     for row in rows:
         cr.execute(_INSERT, row)
     _logger.info("Customer note values from %s: %s", script, ", ".join(sorted(values)))
+    if not has_runner(cr) and not os.environ.get(RUN_ID_ENV):
+        for key in sorted(values):
+            _logger.info(
+                "Customer note value from %s, with no upgrade request: %s = %s",
+                script,
+                key,
+                json.dumps(values[key], ensure_ascii=False),
+            )
 
 
 def _ensure_table(cr):
