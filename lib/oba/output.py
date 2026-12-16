@@ -1,6 +1,6 @@
 """What a migration script has to say back to the upgrade request.
 
-    from oba import create_record_provider, log_message, set_breaks, set_result
+    from oba import create_record_provider, log_message, notify_provider, set_breaks, set_result
 
     def migrate(cr, version):
         log_message(cr, "Se desinstalaron 3 módulos", "warning", module="base")
@@ -12,7 +12,9 @@ of the ``-u`` delivers the rows in its callback when the job ends and the provid
 on the request. ``result`` is posted on the request and ``breaks`` stops it, both after the
 ``-u`` finishes: the script itself keeps running, and the last call of each wins.
 ``create_record_provider`` asks the provider to create a record, with the same contract as an
-upgrade line (``saas_provider_upgrade/provider_records.py``).
+upgrade line (``saas_provider_upgrade/provider_records.py``). ``notify_provider`` tells the
+provider what the script found, for what ``create_record_provider`` cannot do, like tagging the
+ticket: the provider does its part there instead of an upgrade line.
 
 Without the runner (runbot, a local ``-u``) there is no table and nobody to deliver to: the
 message goes to the log of the process and nothing else happens.
@@ -113,15 +115,45 @@ def create_record_provider(cr, model, vals, *, context=None, ref=None):
         )
     ref = ref or uuid.uuid4().hex
     payload = {"ref": ref, "model": model, "vals": vals, "context": context or {}}
+    _check_jsonb(payload, "create_record_provider", "vals and context")
+    _write(cr, "provider_record", payload)
+    return {"ref": ref, "model": model, "id": None, "deferred": True}
+
+
+def notify_provider(cr, type, data=None):
+    """Tell the provider what the script found; the provider does its part when the step reports back.
+
+    The provider runs the method it has for ``type``, and warns on the request if it has none.
+    The callback is retried, so that method may get the same notice twice. Only the ``-u`` and
+    the pre_odoo scripts deliver it: the check of an invariant runs in a transaction that is
+    rolled back::
+
+        notify_provider(cr, "missing_personalizations", {"modules": ["a", "b"]})
+
+    :param cr: migration cursor, on the customer's database
+    :param type: the case, as the provider knows it
+    :param data: what the provider needs for it, a JSON-serializable dict
+    """
+    if not type or not isinstance(type, str):
+        raise ValueError("notify_provider expects the type (str) as first argument.")
+    if data is None:
+        data = {}
+    if not isinstance(data, dict) or not all(isinstance(key, str) for key in data):
+        raise ValueError("notify_provider expects a dict with str keys as data, or None.")
+    payload = {"type": type, "data": data}
+    _check_jsonb(payload, "notify_provider", "data")
+    _write(cr, "notice", payload)
+
+
+def _check_jsonb(payload, function, arguments):
+    """Fail with a ``ValueError`` if jsonb cannot store ``payload``, naming the call and its arguments."""
     try:
         # jsonb rejects NaN, and \u0000 below
         dumped = json.dumps(payload, allow_nan=False)
     except (TypeError, ValueError, OverflowError) as exc:
-        raise ValueError("create_record_provider expects JSON-serializable vals and context: %s" % exc) from exc
+        raise ValueError("%s expects JSON-serializable %s: %s" % (function, arguments, exc)) from exc
     if "\\u0000" in dumped:
-        raise ValueError("create_record_provider cannot send a NUL character: jsonb rejects it.")
-    _write(cr, "provider_record", payload)
-    return {"ref": ref, "model": model, "id": None, "deferred": True}
+        raise ValueError("%s cannot send a NUL character: jsonb rejects it." % function)
 
 
 def _write(cr, kind, payload):
