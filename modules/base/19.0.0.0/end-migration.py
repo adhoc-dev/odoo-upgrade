@@ -5152,6 +5152,110 @@ def clear_auxiliary_branch_vat(env, parent_company_id, branch_company_ids):
         )
 
 
+def fill_pre_existing_branch_vat(env, skip_company_ids=()):
+    """Give the parent's VAT to the branches that already existed and invoiced without one.
+
+    Up to 18 the native criterion read a branch with an empty VAT as part of
+    its closest parent with one (_get_branches_with_same_vat). From 19 the
+    legal entity is a literal VAT match (account_ux, task #71642), so a branch
+    created in 17 or 18 that never got a VAT of its own becomes its own legal
+    entity, and its invoices silently leave the parent's VAT books and tax
+    returns. The merge and store-to-branch paths decide the VAT of the
+    companies they turn into branches; this covers the ones nobody touches,
+    with the same criterion as clear_auxiliary_branch_vat:
+
+    - it posted a sale or a purchase with fiscal documents
+      (_branch_has_invoiced): it gets the VAT, and the identification type, of
+      its parent;
+    - it never did: it is an auxiliary company and keeps no VAT;
+    - it did, but its accounting policy (_branch_accounting_policy_fields)
+      differs from the parent's: it keeps no VAT, because every company of a
+      legal entity has to share it and _check_legal_entity_delegated_fields
+      would reject it;
+    - it did, but its parent has no VAT either: it keeps none. Taking the VAT
+      of an ancestor further up would break the chain, which
+      _check_legal_entity_vat_chain rejects.
+
+    Branches go top down, so a parent that gets the VAT here passes it on to
+    its own branches. A VAT of "/" is an explicit declaration and stays. Every
+    branch that invoiced gets a note in the chatter of its partner saying what
+    was done and why.
+
+    skip_company_ids: the B companies of the company merge, whose VAT is decided
+    by check_branch_vat_matches_parent and clear_auxiliary_branch_vat.
+    """
+    if "l10n_latam_use_documents" not in env["account.journal"]._fields:
+        _logger.info(
+            "No fiscal documents in this database: the VAT of the existing branches "
+            "is left as is"
+        )
+        return
+    Company = env["res.company"]
+    policy_fnames = _branch_accounting_policy_fields(env.cr, env)
+    with_id_type = "l10n_latam_identification_type_id" in env["res.partner"]._fields
+    branches = Company.search(
+        [("parent_id", "!=", False), ("id", "not in", list(skip_company_ids))],
+        order="parent_path",
+    )
+    filled = 0
+    for branch in branches:
+        if (branch.vat or "").strip() or not _branch_has_invoiced(env, branch):
+            continue
+        parent = branch.parent_id
+        policy_diff = [
+            fname for fname in policy_fnames if branch[fname] != parent[fname]
+        ]
+        reason = None
+        if not _normalized_vat(parent.vat):
+            reason = (
+                "its parent has no VAT either, and taking one from further up "
+                "would break the chain of the legal entity"
+            )
+        elif policy_diff:
+            reason = (
+                "its accounting policy differs from the parent's (%s), and every "
+                "company of a legal entity has to share it"
+                % ", ".join(
+                    "%s: %s vs %s" % (fname, branch[fname], parent[fname])
+                    for fname in policy_diff
+                )
+            )
+        else:
+            vals = {"vat": parent.partner_id.vat}
+            if with_id_type:
+                vals["l10n_latam_identification_type_id"] = (
+                    parent.partner_id.l10n_latam_identification_type_id.id
+                )
+            try:
+                with env.cr.savepoint():
+                    branch.partner_id.write(vals)
+            except Exception as error:  # noqa: BLE001 - kept as its own entity, and said so
+                reason = "the VAT could not be set (%s)" % error
+
+        if reason:
+            body = (
+                "Upgrade to 19.0: this branch of %s invoiced with fiscal documents "
+                "but has no VAT, so from 19 it is its own legal entity and its "
+                "invoices are not in the parent's VAT books. It was left like that "
+                "because %s."
+            ) % (parent.name, reason)
+            _logger.info(
+                "Branch company %s invoiced without VAT and keeps none: %s",
+                branch.id,
+                reason,
+            )
+        else:
+            filled += 1
+            body = (
+                "Upgrade to 19.0: VAT %s set, taken from the parent %s. This branch "
+                "invoiced with fiscal documents and had no VAT: up to 18 it was read "
+                "as part of the parent's legal entity, and from 19 that takes the "
+                "same VAT, so its invoices stay in the parent's VAT books."
+            ) % (parent.vat, parent.name)
+        branch.partner_id.message_post(body=body, subtype_xmlid="mail.mt_note")
+    _logger.info("Existing branches without VAT: %s got the parent's VAT", filled)
+
+
 def sync_branch_vat_with_parent(cr, parent_company_id, branch_company_ids):
     """Give every branch created from a res.store the VAT of its parent.
 
@@ -5437,6 +5541,17 @@ def migrate(cr, version):
 
     if company_mapping and not isinstance(company_mapping, (list, tuple)):
         company_mapping = [company_mapping]
+
+    # Branches that already existed before 19: they keep their parent, but an
+    # empty VAT no longer reads as the parent's. Before the merge, which hangs
+    # the B companies from A, and before the stores become branches.
+    if step_pending(env, "branch_vat:pre_existing"):
+        merged_ids = set()
+        for mapping in company_mapping or []:
+            ids_b = mapping.get("b") or []
+            merged_ids.update(ids_b if isinstance(ids_b, (list, tuple)) else [ids_b])
+        fill_pre_existing_branch_vat(env, merged_ids)
+        step_done(env, "branch_vat:pre_existing")
 
     for mapping in company_mapping:
         id_a = mapping.get("a")

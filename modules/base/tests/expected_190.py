@@ -199,6 +199,22 @@ EXPECTED = {
         ref("upgrade_prepare_demo.company_merge_b"): {
             "parent_id": ref("base.main_company"),
         },
+        # Sucursales que ya existian en 18 (fill_pre_existing_branch_vat),
+        # sembradas en tests/pre_odu/base/180_190/050-pre_existing_branches.py.
+        # Rama auxiliar: sin CUIT y sin facturas, sigue sin CUIT y es su propia
+        # entidad. Si aparece el CUIT de la padre, el paso no esta mirando si
+        # facturo y mete en el libro IVA de la padre a una auxiliar. La rama de
+        # la sucursal que facturo pide un certificado de ARCA: la cubre
+        # tests/base/test_pre_existing_branch_vat.py.
+        ref("upgrade_prepare_demo.company_pre_existing_auxiliary"): {
+            "parent_id": ref("upgrade_prepare_demo.company_pre_existing_parent"),
+            "vat": None,
+        },
+        # Preservacion: la sucursal con CUIT propio lo conserva. Si aparece el
+        # de la padre, el paso piso un CUIT declarado.
+        ref("upgrade_prepare_demo.company_pre_existing_other_vat"): {
+            "vat": "30710000006",
+        },
     },
     "quality.point": {
         # COMPANY MERGE, rama MOVE_TO_PARENT: el punto de control parte en la
