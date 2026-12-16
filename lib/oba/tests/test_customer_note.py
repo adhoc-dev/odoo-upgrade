@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ODOO_PATH = os.environ.get("ODOO_PATH", "/home/odoo/src/odoo")
 LIB = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -24,7 +25,8 @@ sys.path.insert(0, LIB)
 
 import psycopg2  # noqa: E402
 
-from oba.customer_note import TABLE  # noqa: E402
+from oba.customer_note import RUN_ID_ENV, TABLE  # noqa: E402
+from oba.output import TABLE as RUNNER_TABLE  # noqa: E402
 
 
 MODULE_VERSION = "stock_account/19.0.1.0.0"
@@ -64,6 +66,7 @@ class TestAddCustomerNote(unittest.TestCase):
     def setUp(self):
         self.cr = self.conn.cursor()
         self.cr.execute("DROP TABLE IF EXISTS %s" % TABLE)
+        self.cr.execute("DROP TABLE IF EXISTS %s" % RUNNER_TABLE)
 
     COLUMNS = ("key", "value", "module", "script", "created_at")
 
@@ -186,6 +189,38 @@ class TestAddCustomerNote(unittest.TestCase):
             "def emit(cr):\n    add_customer_note(cr, {'rows': [('PO1', 3)]})\n",
         ).emit(self.cr)
         self.assertEqual(self._rows()[0]["value"], [["PO1", 3]])
+
+    def _emit_logged(self, run_id=None):
+        caller = _call_from(
+            MODULE_VERSION,
+            "def emit(cr):\n"
+            "    add_customer_note(cr, {'total': 2, 'rows': [{'nivel': 'Ultimo aviso', None: 1}]})\n",
+        )
+        with mock.patch.dict(os.environ), self.assertLogs(level="INFO") as logs:
+            os.environ.pop(RUN_ID_ENV, None)
+            if run_id:
+                os.environ[RUN_ID_ENV] = run_id
+            caller.emit(self.cr)
+        return logs.output
+
+    def test_without_a_request_the_log_says_the_values(self):
+        """Runbot and a local -u have no runner: the values are there to check the note."""
+        output = self._emit_logged()
+        self.assertTrue(any(": rows, total" in line for line in output), output)
+        # Mixed key types, as a GROUP BY over a nullable column leaves them
+        self.assertTrue(any('rows = [{"nivel": "Ultimo aviso", "null": 1}]' in line for line in output), output)
+        self.assertTrue(any("total = 2" in line for line in output), output)
+
+    def test_in_a_provider_run_the_log_says_only_the_names(self):
+        """The values are the customer's data, also when the runner could not create its table."""
+        for run_id in (None, "7"):
+            with self.subTest(run_id=run_id):
+                self.cr.execute("DROP TABLE IF EXISTS %s" % RUNNER_TABLE)
+                if not run_id:
+                    self.cr.execute("CREATE TABLE %s (id serial PRIMARY KEY, kind varchar, payload jsonb)" % RUNNER_TABLE)
+                output = self._emit_logged(run_id)
+                self.assertTrue(any(": rows, total" in line for line in output), output)
+                self.assertFalse(any("aviso" in line for line in output), output)
 
 
 if __name__ == "__main__":

@@ -156,10 +156,15 @@ def _check_jsonb(payload, function, arguments):
         raise ValueError("%s cannot send a NUL character: jsonb rejects it." % function)
 
 
+def has_runner(cr):
+    """Whether a runner of the provider collects the rows: it creates :data:`TABLE` before the first script."""
+    cr.execute("SELECT 1 FROM information_schema.tables WHERE table_name = %s", (TABLE,))
+    return bool(cr.fetchone())
+
+
 def _write(cr, kind, payload):
     payload["migration_script"] = _caller_script()
-    cr.execute("SELECT 1 FROM information_schema.tables WHERE table_name = %s", (TABLE,))
-    if not cr.fetchone():
+    if not has_runner(cr):
         _logger.info(
             "No upgrade request to deliver to; %s from %s: %s",
             kind,
