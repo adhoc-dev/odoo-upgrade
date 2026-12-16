@@ -6,7 +6,7 @@
 # group_portal_backend_timesheet. El script les saca el noupdate para que el -u
 # cargue el csv.
 #
-#   regla de cuentas analiticas -> ir.access ru, sin dominio, grupo de horas
+#   regla de cuentas analiticas -> ir.access r, sin dominio, grupo de horas
 #   regla de lineas de horas    -> ir.access crud, dominio de seguidor o colaborador, grupo de horas
 #
 # Las anclas son los propios xmlid del modulo: no hace falta siembra.
@@ -17,12 +17,12 @@
 EXPECTED = {
     "ir.access": {
         # Regla de 19 sobre cuentas analiticas (dominio [(1,'=',1)], leer y
-        # escribir, grupo portal_backend) -> lectura y escritura del grupo de
-        # horas, sin dominio. Si queda otro grupo u otra operacion, el -u no
+        # escribir, grupo portal_backend) -> solo lectura del grupo de horas,
+        # sin dominio. Si queda otro grupo u otra operacion, el -u no
         # cargo el csv y el registro sigue como lo dejo el pase.
         ref("portal_timesheet.account_analytic_account_timesheet_portal_backend_user_access"): {
             "group_id": ref("portal_timesheet.group_portal_backend_timesheet"),
-            "operation": "ru",
+            "operation": "r",
             "domain": None,
         },
         # Regla de 19 sobre lineas de horas (seguidor del proyecto o de la
