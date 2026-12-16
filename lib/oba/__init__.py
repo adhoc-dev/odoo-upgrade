@@ -20,6 +20,7 @@ from .output import (
     UPGRADE_TICKET,
     create_record_provider,
     log_message,
+    notify_provider,
     set_breaks,
     set_result,
 )
@@ -41,6 +42,7 @@ __all__ = [
     "fix_domain_operators",
     "jump_versions",
     "log_message",
+    "notify_provider",
     "reattribute_field_xmlids",
     "rename_modules",
     "request_context",

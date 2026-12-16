@@ -1,6 +1,6 @@
 """The channel between a migration script and the upgrade request: what comes in
 (``request_context``) and what goes out (``log_message``, ``set_result``, ``set_breaks``,
-``create_record_provider``).
+``create_record_provider``, ``notify_provider``).
 
 The tests play the runner: they write the parameter and create the output table the way
 ``odoo_obaupgrade.py`` does, and check that what the helpers leave is what it reads back.
@@ -33,7 +33,15 @@ sys.path.insert(0, os.path.join(REPO, "lib"))
 
 import psycopg2  # noqa: E402
 
-from oba import UPGRADE_TICKET, create_record_provider, log_message, request_context, set_breaks, set_result  # noqa: E402
+from oba import (  # noqa: E402
+    UPGRADE_TICKET,
+    create_record_provider,
+    log_message,
+    notify_provider,
+    request_context,
+    set_breaks,
+    set_result,
+)
 from oba.output import TABLE  # noqa: E402
 from oba.request_context import PARAMETER  # noqa: E402
 
@@ -176,6 +184,45 @@ class TestOutput(RequestChannelCase):
         self.assertIn("provider_record", logs.output[0])
         self.assertIn("nadie escucha", logs.output[0])
         self.assertTrue(handle["deferred"])
+
+    def test_notify_provider_leaves_the_row_the_provider_dispatches(self):
+        notify_provider(self.cr, "missing_personalizations", {"modules": ["a", "b"]})
+        notify_provider(self.cr, "nothing_missing")
+        self.assertEqual(
+            self.rows(),
+            [
+                (
+                    "notice",
+                    {
+                        "type": "missing_personalizations",
+                        "data": {"modules": ["a", "b"]},
+                        "migration_script": "lib/oba/tests/test_request_channel.py",
+                    },
+                ),
+                (
+                    "notice",
+                    {
+                        "type": "nothing_missing",
+                        "data": {},
+                        "migration_script": "lib/oba/tests/test_request_channel.py",
+                    },
+                ),
+            ],
+        )
+
+    def test_a_malformed_notice_fails_before_writing(self):
+        cases = [
+            ("", {}),
+            (None, {}),
+            (["a"], {}),
+            ("a", ["modules"]),
+            ("a", {1: "x"}),
+            ("a", {"x": object()}),
+        ]
+        for type_, data in cases:
+            with self.subTest(type=type_, data=data), self.assertRaises(ValueError):
+                notify_provider(self.cr, type_, data)
+        self.assertEqual(self.rows(), [])
 
 
 if __name__ == "__main__":
