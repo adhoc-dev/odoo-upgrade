@@ -31,6 +31,16 @@ INCOME_NAME = "Venta de prueba de fusion"
 MAIN_INCOME_XMLID = "%s.account_merge_main_income" % MODULE
 BRANCH_INCOME_XMLID = "%s.account_merge_branch_income" % MODULE
 
+# Same expense account in both companies: the en_US name is the same, but the
+# branch one has a different name in the installed language (like "Fondos en
+# transito" for "Transferencia de liquidez"). They must be merged, because the
+# en_US name is always compared too.
+TRANSLATED_CODE = "99991003"
+TRANSLATED_NAME = "Gasto de prueba traducido"
+TRANSLATED_BRANCH_NAME = "Otro nombre en el idioma instalado"
+MAIN_TRANSLATED_XMLID = "%s.account_merge_main_translated" % MODULE
+BRANCH_TRANSLATED_XMLID = "%s.account_merge_branch_translated" % MODULE
+
 # Two cash accounts with a code without dots: never merged, and the branch one
 # is renumbered with a suffix.
 CASH_CODE = "99991002"
@@ -94,6 +104,24 @@ def migrate(env):
         env.ref(xmlid).update_field_translations("name", {LANG: INCOME_NAME})
     if "is_monetary" in env["account.account"]._fields:
         env.ref(MAIN_INCOME_XMLID).is_monetary = True
+
+    for account_company, xmlid in (
+        (main_company, MAIN_TRANSLATED_XMLID),
+        (company, BRANCH_TRANSLATED_XMLID),
+    ):
+        env["account.account"].with_company(account_company)._load_records([{
+            "xml_id": xmlid,
+            "values": {
+                "name": TRANSLATED_NAME,
+                "code": TRANSLATED_CODE,
+                "account_type": "expense",
+                "company_ids": [(6, 0, [account_company.id])],
+            },
+            "noupdate": True,
+        }])
+    env.ref(BRANCH_TRANSLATED_XMLID).update_field_translations(
+        "name", {LANG: TRANSLATED_BRANCH_NAME}
+    )
 
     for account_company, xmlid in ((main_company, MAIN_CASH_XMLID), (company, BRANCH_CASH_XMLID)):
         env["account.account"].with_company(account_company)._load_records([{

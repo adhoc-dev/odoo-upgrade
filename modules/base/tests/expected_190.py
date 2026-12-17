@@ -70,6 +70,17 @@ EXPECTED = {
             "company_ids": [ref("base.main_company"), ref("upgrade_prepare_demo.company_merge_b")],
             "is_monetary": False,
         },
+        # Two expense accounts with the same en_US name but a different name in
+        # the installed language: they must be merged, because en_US is always
+        # compared too.
+        ref("upgrade_prepare_demo.account_merge_main_translated"): {
+            "code": "99991003",
+            "company_ids": [ref("base.main_company"), ref("upgrade_prepare_demo.company_merge_b")],
+        },
+        ref("upgrade_prepare_demo.account_merge_branch_translated"): {
+            "code": "99991003",
+            "company_ids": [ref("base.main_company"), ref("upgrade_prepare_demo.company_merge_b")],
+        },
         # Cash accounts are never merged. The code has no dots, so the branch
         # one gets a suffix and not a copy of the code (99991002.99991002).
         ref("upgrade_prepare_demo.account_merge_main_cash"): {

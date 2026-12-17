@@ -2274,9 +2274,11 @@ def consolidate_branch_accounts(cr, env, id_a):
         by_code[account.code] |= account
 
     # El -u corre sin `lang` y `name` se leería en en_US, que puede no ser el
-    # idioma de la base: el nombre se compara en todos los idiomas instalados.
+    # idioma de la base: el nombre se compara en todos los idiomas instalados y
+    # en en_US, que `get_installed` no trae si la base no lo tiene activo.
     names_by_id = {account.id: set() for account in accounts}
-    for lang, _lang_name in env["res.lang"].get_installed():
+    langs = {lang for lang, _lang_name in env["res.lang"].get_installed()} | {"en_US"}
+    for lang in sorted(langs):
         for account in accounts.with_context(lang=lang):
             names_by_id[account.id].add(_normalize_account_name(account.name))
 
