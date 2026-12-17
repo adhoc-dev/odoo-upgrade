@@ -24,12 +24,15 @@ import logging
 
 from odoo.upgrade import util
 
-from oba import timed
+from oba import log_message, timed
 
 _logger = logging.getLogger(__name__)
 
 REASON = "the shop ships with it from 20.0 (task 78510)"
 REASONS = {"purchase_request_ux": "purchase_request installs it from 20.0"}
+# Warn when one of these is not in the addons path. Not the new bridges: the auto
+# discovery creates their row after this script.
+WARN_IF_MISSING = {"purchase_request_ux"}
 
 # Each module with everything that has to be installed for it to make sense.
 # Guarding on the real dependencies, and not only on website_sale, is what
@@ -49,5 +52,19 @@ def migrate(cr, version):
         if not util.modules_installed(cr, *needs):
             _logger.info("%s not marked: %s are not all installed", module, needs)
             continue
+        if module in WARN_IF_MISSING and not module_known(cr, module):
+            log_message(
+                cr,
+                f"No se pudo instalar {module} porque falta en el addons path: hay que sumarlo e "
+                "instalarlo.",
+                "warning",
+                module=needs[0],
+            )
+            continue
         util.force_install_module(cr, module, reason=REASONS.get(module, REASON))
         _logger.info("%s marked for install", module)
+
+
+def module_known(cr, module):
+    cr.execute("SELECT 1 FROM ir_module_module WHERE name = %s", [module])
+    return bool(cr.rowcount)
