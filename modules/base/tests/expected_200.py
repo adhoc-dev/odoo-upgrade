@@ -53,6 +53,8 @@
 #     nivel automatico                                  -> no se toca
 #     nivel manual sin medios                           -> no se toca
 #     nivel manual que ya era solo actividad            -> no se toca
+#     nivel manual con mail y su propia actividad,      -> solo actividad, con su
+#     con seguidores                                       resumen
 #   compania con un automatico sin uso, tras un manual -> interruptor apagado,
 #                                                         niveles sin cambios
 #   compania que solo uso niveles manuales             -> interruptor apagado,
@@ -296,6 +298,15 @@ EXPECTED = {
             "activity_summary": "Llamar al cliente",
             "activity_note": None,
         },
+        # Manual con mail que ya agendaba su propia actividad («ALERTA», el +1 de
+        # electricidadcanning), en una compania que pasa a automatico: deja el mail y
+        # conserva su resumen. Si sigue mandando mail, empieza a salir solo; si el
+        # resumen pasa a ser el nombre del nivel, el script piso el que habia.
+        ref("upgrade_prepare_demo.followup_main_manual_mail_activity"): {
+            "send_email": False,
+            "create_activity": True,
+            "activity_summary": "ALERTA",
+        },
         # Preservacion: el nivel automatico sigue mandando su mail como antes.
         ref("upgrade_prepare_demo.followup_main_automatic"): {
             "send_email": True,
@@ -397,6 +408,14 @@ EXPECTED = {
         # Con provincia: Odoo ya toma el pais de la provincia y no se toca.
         ref("upgrade_prepare_demo.partner_no_country_with_state"): {
             "country_id": None,
+        },
+        # De base/0.0.0/end-230-followup_levels.py, sembrado por
+        # tests/pre_odu/account_followup/190_200/010-followup_levels.py.
+        # Preservacion: el contacto con recordatorios manuales sigue manual (lo
+        # cuenta la customer note). Si pasa a automatico, empieza a recibir
+        # recordatorios que hoy no recibe.
+        ref("upgrade_prepare_demo.partner_followup_manual"): {
+            "followup_reminder_type": "manual",
         },
     },
     # base/0.0.0/end-220-journal_book_groups_to_ledgers.py: pasa los grupos del

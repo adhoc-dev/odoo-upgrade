@@ -21,8 +21,12 @@ _logger = logging.getLogger(__name__)
 #     fixed dates, so the check can declare the last_auto_reminder the script gives it: the lowest
 #     due date plus the days of the level copied to the branch. Not like the other invoices: in
 #     the runbot pass the script set that date on 1 of the 3, so the pass sets it on some (which
-#     ones is not verified), and a date set by the pass is kept.
-# The delays (-11, 11 to 14) are not in the demo: they are unique per company.
+#     ones is not verified), and a date set by the pass is kept;
+#   - in the main company, a manual level that sends a mail and already schedules its own
+#     activity, with followers (the +1 «ALERTA» of electricidadcanning), so the customer note
+#     shows that row and the count of levels with followers;
+#   - a contact with «Reminders: Manual», for the count of manual contacts of the customer note.
+# The delays (-11, 1, 11 to 14) are not in the demo: they are unique per company.
 
 # Fixed, unlike the other invoices: modules/base/tests/expected_200.py declares the date that
 # comes out of it.
@@ -128,6 +132,19 @@ def migrate(env):
                     },
                 ),
                 (
+                    "followup_main_manual_mail_activity",
+                    {
+                        "company_id": main.id,
+                        "name": "Alerta (seguimiento)",
+                        "delay": 1,
+                        "auto_execute": False,
+                        "send_email": True,
+                        "create_activity": True,
+                        "activity_summary": "ALERTA",
+                        "additional_follower_ids": [(6, 0, [env.ref("base.user_admin").id])],
+                    },
+                ),
+                (
                     "followup_manual_mail",
                     {
                         "company_id": manual.id,
@@ -158,6 +175,15 @@ def migrate(env):
                     },
                 ),
             )
+        ]
+    )
+    env["res.partner"]._load_records(
+        [
+            {
+                "xml_id": "upgrade_prepare_demo.partner_followup_manual",
+                "values": {"name": "Recordatorios manuales (seguimiento)", "followup_reminder_type": "manual"},
+                "noupdate": True,
+            }
         ]
     )
     automatic = env.ref("upgrade_prepare_demo.followup_main_automatic")
