@@ -2311,6 +2311,17 @@ def consolidate_branch_accounts(cr, env, id_a):
             else:
                 groups.append({"key": key, "names": set(names), "accounts": account})
 
+        if len(groups) > 1:
+            _logger.info(
+                "Code %s: %s groups, not merged together: %s",
+                code,
+                len(groups),
+                [
+                    (group["accounts"].ids, group["key"], sorted(group["names"]))
+                    for group in groups
+                ],
+            )
+
         survivors = Account
         for group in groups:
             pair = group["accounts"]
