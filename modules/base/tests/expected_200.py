@@ -116,6 +116,18 @@
 #
 # Solo se declara el estado esperado DESPUES del -u (ADR 0007).
 
+# Y de base/0.0.0/end-270-restore_names.py, con lo que respaldo
+# scripts/pre_odoo/always/270-backup_names.py antes del pase: el plan de l10n_latam_check
+# toma las cuentas que ya tienen sus codigos (1.1.1.02.003 y 004) y les pisa el nombre.
+#
+#   cuenta del cliente en 1.1.1.02.003  -> conserva su nombre
+#   cuenta del cliente en 1.1.1.02.004  -> conserva su nombre
+#
+# Las siembra tests/pre_odu/account/190_200/040-template_overwritten_names.py. El script
+# hace lo mismo con diarios y plazos de pago; el caso sembrado es el de las cuentas.
+#
+# Solo se declara el estado esperado DESPUES del -u (ADR 0007).
+
 EXPECTED = {
     "ir.filters": {
         # La condicion sobre el campo roto queda como siempre falsa: en un OR,
@@ -459,6 +471,15 @@ EXPECTED = {
             "active": True,
             "parent_id": company_ref(4, "account.account_group_572"),
         },
+        # Cuentas del cliente en los codigos del plan de l10n_latam_check: conservan su
+        # nombre. Si cambia, el script no devolvio el que el plan piso y el banco se lee
+        # como "Outstanding Payments".
+        ref("upgrade_prepare_demo.outstanding_case_003"): {
+            "name": "Upgrade case outstanding payments",
+        },
+        ref("upgrade_prepare_demo.outstanding_case_004"): {
+            "name": "Upgrade case bank",
+        },
     },
     "res.currency.rate": {
         # Parte del 09/03. Si queda en el 09, el script no corrio y en 20 la
@@ -520,6 +541,7 @@ SCRIPTS = [
     "end-230-followup_levels.py",
     "end-240-drop_foreign_model_mail_template_reports.py",
     "end-260-payment_method_line_accounts.py",
+    "end-270-restore_names.py",
 ]
 
 IN_MEMORY = "Parchea un metodo en memoria mientras corre el -u: no deja nada en la base para verificar."
