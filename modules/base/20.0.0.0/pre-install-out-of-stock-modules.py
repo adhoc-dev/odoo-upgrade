@@ -12,6 +12,9 @@ them the core module is still uninstalled and their own auto_install does not
 fire either. That is why the three are marked here, each guarded by what it
 really needs.
 
+purchase_request_ux has the same problem: from 20.0 it is auto_install on
+purchase_request, and it already exists in 19.0.
+
 It has to live in `base`: during a major upgrade `force_install_module` refuses
 to run anywhere else, and here it only records the mark, which
 `base/0.0.0/post-01-modules-auto-discovery.py` consumes.
@@ -26,6 +29,7 @@ from oba import timed
 _logger = logging.getLogger(__name__)
 
 REASON = "the shop ships with it from 20.0 (task 78510)"
+REASONS = {"purchase_request_ux": "purchase_request installs it from 20.0"}
 
 # Each module with everything that has to be installed for it to make sense.
 # Guarding on the real dependencies, and not only on website_sale, is what
@@ -35,6 +39,7 @@ TO_INSTALL = [
     ("website_sale_stock_hide_unavailable", ["website_sale"]),
     ("website_sale_stock_hide_unavailable_stock", ["website_sale", "website_sale_stock"]),
     ("website_sale_stock_hide_unavailable_mrp", ["website_sale", "website_sale_stock", "mrp"]),
+    ("purchase_request_ux", ["purchase_request"]),
 ]
 
 
@@ -44,5 +49,5 @@ def migrate(cr, version):
         if not util.modules_installed(cr, *needs):
             _logger.info("%s not marked: %s are not all installed", module, needs)
             continue
-        util.force_install_module(cr, module, reason=REASON)
+        util.force_install_module(cr, module, reason=REASONS.get(module, REASON))
         _logger.info("%s marked for install", module)

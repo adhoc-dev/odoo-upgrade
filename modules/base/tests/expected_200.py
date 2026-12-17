@@ -174,9 +174,15 @@ EXPECTED = {
         ref("base.module_website_sale_stock_hide_unavailable_stock"): {
             "state": "installed",
         },
+        # Precondicion del caso de abajo: la siembra de purchase_request_ux
+        # falla si la base no tiene purchase_request, y este FAIL lo nombra.
+        ref("base.module_purchase_request"): {
+            "state": "installed",
+        },
         # auto_install de purchase_request desde 20, que no alcanza a una base
-        # que ya tenia purchase_request. Si queda 'uninstalled', el script no
-        # lo marco y esas bases no reciben el permiso extendido.
+        # que ya tenia purchase_request. La siembra lo desinstala en 19. Si
+        # queda 'uninstalled', el script no lo marco y esas bases no reciben el
+        # permiso extendido.
         ref("base.module_purchase_request_ux"): {
             "state": "installed",
         },
