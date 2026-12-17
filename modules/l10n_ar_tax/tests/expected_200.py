@@ -13,7 +13,7 @@
 | account.tax withholding_sequence_id (supplier withholdings) | account.tax.group withholding_sequence_id, when they agree |
 | AR tax without value, in a group that has one | takes the value of its group |
 | AR tax that is not a supplier withholding, with a sequence | loses it |
-| taxes of a group with different values | warning only: the group stays empty, the value is not chosen |
+| taxes of a group with different values | the group stays empty, the value is not chosen: a warning, and the customer note values l10n_ar_tax_grupos_sin_jurisdiccion and l10n_ar_tax_grupos_sin_secuencia |
 
 modules/l10n_ar_tax/tests/test_withholding_lines_to_20.py tests the post-migration case by case, and
 modules/l10n_ar_tax/tests/test_tax_groups_to_20.py the pre-migration.

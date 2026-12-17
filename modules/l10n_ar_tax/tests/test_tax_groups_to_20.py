@@ -9,6 +9,7 @@ need no Odoo running, only importable.
 """
 
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -30,6 +31,7 @@ sys.path.insert(0, os.path.join(REPO, "lib"))
 
 import psycopg2  # noqa: E402
 
+from oba.customer_note import TABLE as NOTES  # noqa: E402
 from oba.output import TABLE as OUTPUT  # noqa: E402
 
 
@@ -78,27 +80,50 @@ class TaxGroupsCase(unittest.TestCase):
 
     def setUp(self):
         self.cr = Cursor(self.conn.cursor())
-        self.cr.execute("DROP TABLE IF EXISTS res_country, account_tax_group, account_tax, %s" % OUTPUT)
+        self.cr.execute(
+            "DROP TABLE IF EXISTS res_country, res_country_state, res_company, ir_sequence, "
+            "ir_sequence_date_range, account_tax_group, account_tax, %s, %s" % (OUTPUT, NOTES)
+        )
+        self.cr.execute("DROP SEQUENCE IF EXISTS ir_sequence_070, ir_sequence_071, ir_sequence_071_001")
         self.cr.execute(
             """
             CREATE TABLE res_country (id integer PRIMARY KEY, code varchar);
-            CREATE TABLE account_tax_group (id integer PRIMARY KEY);
+            CREATE TABLE res_country_state (id integer PRIMARY KEY, name varchar);
+            CREATE TABLE res_company (id integer PRIMARY KEY, name varchar);
+            CREATE TABLE ir_sequence (
+                id integer PRIMARY KEY, name varchar, implementation varchar DEFAULT 'standard',
+                number_next integer DEFAULT 1, use_date_range boolean DEFAULT FALSE
+            );
+            CREATE TABLE ir_sequence_date_range (
+                id integer PRIMARY KEY, sequence_id integer, date_from date, date_to date, number_next integer
+            );
+            CREATE TABLE account_tax_group (id integer PRIMARY KEY, name jsonb, company_id integer);
             CREATE TABLE account_tax (
                 id integer PRIMARY KEY, tax_group_id integer, country_id integer, type_tax_use varchar,
-                is_withholding_tax boolean, l10n_ar_state_id integer, withholding_sequence_id integer
+                is_withholding_tax boolean, l10n_ar_state_id integer, withholding_sequence_id integer,
+                name jsonb
             );
             CREATE TABLE {output} (id serial PRIMARY KEY, kind varchar NOT NULL, payload jsonb NOT NULL);
             INSERT INTO res_country VALUES (1, 'AR'), (2, 'US');
+            INSERT INTO res_country_state VALUES (50, 'Ciudad Autónoma de Buenos Aires'), (51, 'Buenos Aires');
+            INSERT INTO res_company VALUES (1, 'Mi Empresa');
+            INSERT INTO ir_sequence (id, name) VALUES (70, 'Retenciones IIBB A'), (71, 'Retenciones IIBB B');
+            CREATE SEQUENCE ir_sequence_070;
+            SELECT setval('ir_sequence_070', 123);
+            CREATE SEQUENCE ir_sequence_071;
             """.format(output=OUTPUT)
         )
 
-    def group(self, gid):
-        self.cr.execute("INSERT INTO account_tax_group (id) VALUES (%s)", (gid,))
+    def group(self, gid, name=None):
+        self.cr.execute(
+            "INSERT INTO account_tax_group (id, name, company_id) VALUES (%s, %s, 1)",
+            (gid, json.dumps({"en_US": name or "Group %s" % gid})),
+        )
 
     def tax(self, tid, gid, type_tax_use="purchase", withholding=True, state=None, sequence=None, country=AR):
         self.cr.execute(
-            "INSERT INTO account_tax VALUES (%s, %s, %s, %s, %s, %s, %s)",
-            (tid, gid, country, type_tax_use, withholding, state, sequence),
+            "INSERT INTO account_tax VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+            (tid, gid, country, type_tax_use, withholding, state, sequence, json.dumps({"en_US": "Tax %s" % tid})),
         )
 
     def migrate(self):
@@ -118,6 +143,11 @@ class TaxGroupsCase(unittest.TestCase):
         self.cr.execute("SELECT payload->>'message' FROM %s WHERE kind = 'log' ORDER BY id" % OUTPUT)
         return [message for (message,) in self.cr.fetchall()]
 
+    def note(self, key):
+        self.cr.execute("SELECT value FROM %s WHERE key = %%s" % NOTES, (key,))
+        row = self.cr.fetchone()
+        return row and row[0]
+
 
 class TestCopy(TaxGroupsCase):
     def test_jurisdiction_group_takes_both_values(self):
@@ -128,6 +158,9 @@ class TestCopy(TaxGroupsCase):
         self.migrate()
         self.assertEqual(self.group_values(1), (CABA, SEQ_A))
         self.assertEqual(self.warnings(), [])
+        with self.subTest("without conflicts the note gets empty lists"):
+            self.assertEqual(self.note("l10n_ar_tax_grupos_sin_jurisdiccion"), [])
+            self.assertEqual(self.note("l10n_ar_tax_grupos_sin_secuencia"), [])
 
     def test_earnings_group_takes_the_shared_sequence(self):
         self.group(2)
@@ -171,6 +204,20 @@ class TestConflicts(TaxGroupsCase):
         self.assertEqual(len(self.warnings()), 1)
         self.assertIn("1 AR tax groups have taxes with a different jurisdiction", self.warnings()[0])
         self.assertIn("1 (10:%s, 11:%s)" % (CABA, BA), self.warnings()[0])
+        self.assertEqual(
+            self.note("l10n_ar_tax_grupos_sin_jurisdiccion"),
+            [
+                {
+                    "compania": "Mi Empresa",
+                    "grupo": "Group 1",
+                    "impuestos": [
+                        {"impuesto": "Tax 10", "jurisdiccion": "Ciudad Autónoma de Buenos Aires"},
+                        {"impuesto": "Tax 11", "jurisdiccion": "Buenos Aires"},
+                    ],
+                }
+            ],
+        )
+        self.assertEqual(self.note("l10n_ar_tax_grupos_sin_secuencia"), [])
 
     def test_different_supplier_sequences_are_warned_and_not_chosen(self):
         self.group(1)
@@ -183,6 +230,63 @@ class TestConflicts(TaxGroupsCase):
         with self.subTest("the taxes keep their values"):
             self.assertEqual(self.tax_values(10), (CABA, SEQ_A))
             self.assertEqual(self.tax_values(11), (CABA, SEQ_B))
+        with self.subTest("the customer note lists the group with the sequence of each tax"):
+            self.assertEqual(
+                self.note("l10n_ar_tax_grupos_sin_secuencia"),
+                [
+                    {
+                        "compania": "Mi Empresa",
+                        "grupo": "Group 1",
+                        "impuestos": [
+                            {"impuesto": "Tax 10", "secuencia": "Retenciones IIBB A", "proximo_numero": 124},
+                            {"impuesto": "Tax 11", "secuencia": "Retenciones IIBB B", "proximo_numero": 1},
+                        ],
+                    }
+                ],
+            )
+            self.assertEqual(self.note("l10n_ar_tax_grupos_sin_jurisdiccion"), [])
+
+    def test_the_next_number_follows_the_implementation_and_the_date_range(self):
+        """Without gaps the number is in the table; with date ranges, in the range of today."""
+        self.group(1)
+        self.tax(10, 1, state=CABA, sequence=SEQ_A)
+        self.tax(11, 1, state=CABA, sequence=SEQ_B)
+        self.cr.execute("UPDATE ir_sequence SET implementation = 'no_gap', number_next = 40 WHERE id = 70")
+        self.cr.execute("UPDATE ir_sequence SET use_date_range = TRUE WHERE id = 71")
+        self.cr.execute(
+            "INSERT INTO ir_sequence_date_range VALUES (1, 71, date_trunc('year', CURRENT_DATE), "
+            "date_trunc('year', CURRENT_DATE) + interval '1 year - 1 day', 1)"
+        )
+        self.cr.execute("CREATE SEQUENCE ir_sequence_071_001; SELECT setval('ir_sequence_071_001', 9)")
+        self.migrate()
+        numbers = [tax["proximo_numero"] for tax in self.note("l10n_ar_tax_grupos_sin_secuencia")[0]["impuestos"]]
+        self.assertEqual(numbers, [40, 10])
+
+    def test_the_note_names_the_taxes_in_the_language_of_the_base(self):
+        """Names are translated jsonb: the Spanish one wins, and a tax without sequence shows it empty."""
+        self.group(1)
+        self.tax(10, 1, state=CABA, sequence=SEQ_A)
+        self.tax(11, 1, state=CABA, sequence=SEQ_B)
+        self.tax(12, 1, state=CABA)
+        self.tax(13, 1, type_tax_use="sale", state=CABA, sequence=SEQ_A)
+        self.cr.execute(
+            """UPDATE account_tax_group SET name = '{"en_US": "Group 1", "es_419": "Grupo 1"}' WHERE id = 1"""
+        )
+        self.migrate()
+        self.assertEqual(
+            self.note("l10n_ar_tax_grupos_sin_secuencia"),
+            [
+                {
+                    "compania": "Mi Empresa",
+                    "grupo": "Grupo 1",
+                    "impuestos": [
+                        {"impuesto": "Tax 10", "secuencia": "Retenciones IIBB A", "proximo_numero": 124},
+                        {"impuesto": "Tax 11", "secuencia": "Retenciones IIBB B", "proximo_numero": 1},
+                        {"impuesto": "Tax 12", "secuencia": None, "proximo_numero": None},
+                    ],
+                }
+            ],
+        )
 
 
 class TestTaxesWithoutValue(TaxGroupsCase):
