@@ -102,6 +102,20 @@
 #
 # Solo se declara el estado esperado DESPUES del -u (ADR 0007).
 
+# == base/0.0.0/end-260-payment_method_line_accounts.py ==
+#
+# La transformacion: las lineas de metodo de pago sin cuenta de los diarios de
+# banco y caja reciben una (reemplaza a la upgrade line 1321 desde el salto a 20).
+#
+#   banco, ninguna linea con cuenta   -> cuenta "Outstanding <diario>" nueva
+#   caja, ninguna linea con cuenta    -> la cuenta por defecto del diario
+#   banco, la manual con cuenta       -> esa cuenta en las demas (y la manual
+#                                        la conserva)
+#
+# Los siembra tests/pre_odu/account/190_200/030-payment_method_lines_without_account.py.
+#
+# Solo se declara el estado esperado DESPUES del -u (ADR 0007).
+
 EXPECTED = {
     "ir.filters": {
         # La condicion sobre el campo roto queda como siempre falsa: en un OR,
@@ -463,6 +477,35 @@ EXPECTED = {
             "name": "1990-03-09",
         },
     },
+    "account.payment.method.line": {
+        # Banco sin ninguna cuenta: las dos lineas reciben la Outstanding nueva del
+        # diario. Si quedan vacias, el script no corrio o no miro los bancos; los
+        # pagos de ese diario se registran sin asiento.
+        ref("upgrade_prepare_demo.payment_accounts_bank_manual_in"): {
+            "payment_account_id.name": "Outstanding Upgrade case payment accounts bank",
+        },
+        ref("upgrade_prepare_demo.payment_accounts_bank_manual_out"): {
+            "payment_account_id.name": "Outstanding Upgrade case payment accounts bank",
+        },
+        # Caja sin ninguna cuenta: las lineas usan la cuenta por defecto del diario.
+        # Si es otra, el script trato la caja como un banco.
+        ref("upgrade_prepare_demo.payment_accounts_cash_manual_in"): {
+            "payment_account_id": ref("upgrade_prepare_demo.payment_accounts_cash_default"),
+        },
+        ref("upgrade_prepare_demo.payment_accounts_cash_manual_out"): {
+            "payment_account_id": ref("upgrade_prepare_demo.payment_accounts_cash_default"),
+        },
+        # Preservacion: la manual de entrada ya tenia cuenta. Si cambia, el script
+        # piso una cuenta que el cliente habia elegido.
+        ref("upgrade_prepare_demo.payment_accounts_bank_manual_manual_in"): {
+            "payment_account_id": ref("upgrade_prepare_demo.payment_accounts_manual"),
+        },
+        # La manual de salida no tenia: toma la de la otra linea del diario. Si
+        # recibe una Outstanding nueva, el script no miro las lineas con cuenta.
+        ref("upgrade_prepare_demo.payment_accounts_bank_manual_manual_out"): {
+            "payment_account_id": ref("upgrade_prepare_demo.payment_accounts_manual"),
+        },
+    },
 }
 
 # Los scripts de base/0.0.0 corren en todos los saltos: este EXPECTED verifica
@@ -476,6 +519,7 @@ SCRIPTS = [
     "end-230-fill_partner_country.py",
     "end-230-followup_levels.py",
     "end-240-drop_foreign_model_mail_template_reports.py",
+    "end-260-payment_method_line_accounts.py",
 ]
 
 IN_MEMORY = "Parchea un metodo en memoria mientras corre el -u: no deja nada en la base para verificar."
