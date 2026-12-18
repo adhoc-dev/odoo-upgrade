@@ -16,6 +16,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import time
 import unittest
 
@@ -112,6 +113,81 @@ class FakeDb:
 
 class FakeUserError(Exception):
     pass
+
+
+class FakeQueries:
+    def __init__(self):
+        self.queries = []
+
+    def execute(self, query, params=None):
+        self.queries.append(query)
+
+
+class FakeCompany:
+    def __init__(self, vat):
+        self.vat = vat
+
+
+class FakeCompanies:
+    def __init__(self, vats):
+        self.vats = vats
+
+    def browse(self, company_id):
+        return FakeCompany(self.vats.get(company_id))
+
+
+class FakeFields:
+    """ir.model.fields: search returns the company dependent fields it was given."""
+
+    def __init__(self, fields):
+        self.fields = fields
+
+    def search(self, domain):
+        return self.fields
+
+
+class FakeField:
+    def __init__(self, model, name, relation):
+        self.model = model
+        self.name = name
+        self.relation = relation
+        self.ttype = "many2one"
+
+
+class FakePositions:
+    """account.fiscal.position: keeps the search domains and the writes."""
+
+    _fields = {"shared_to_branches": None, "l10n_ar_tax_ids": None}
+
+    def __init__(self):
+        self.domains = []
+        self.written = []
+
+    def with_context(self, **kwargs):
+        return self
+
+    def search(self, domain):
+        self.domains.append(domain)
+        return self
+
+    def write(self, vals):
+        self.written.append(vals)
+
+    def __len__(self):
+        return 0
+
+    @property
+    def ids(self):
+        return []
+
+
+class FakeModels:
+    def __init__(self, models, cr=None):
+        self.models = models
+        self.cr = cr
+
+    def __getitem__(self, model):
+        return self.models[model]
 
 
 class TestEndMigrationHelpers(unittest.TestCase):
@@ -537,6 +613,75 @@ class TestEndMigrationHelpers(unittest.TestCase):
                 ):
                     found = True
         self.assertTrue(found, "la caché se tiene que soltar junto con el flush")
+
+    # Go Shop, Buy Free (its own VAT), Tower (auxiliary, VAT cleared) and a
+    # branch that kept the parent's VAT written another way.
+    VATS = {1: "30708767928", 2: "30709240486", 7: None, 8: "30-70876792-8"}
+
+    def _vat_helpers(self):
+        names = {
+            "_normalized_vat",
+            "_branch_has_own_vat",
+            "share_ar_tax_positions_to_legal_entity",
+            "migrate_json_company_dependent",
+        }
+        nodes = [
+            n
+            for n in self.tree.body
+            if (isinstance(n, ast.FunctionDef) and n.name in names)
+            or (
+                isinstance(n, ast.Assign)
+                and isinstance(n.targets[0], ast.Name)
+                and n.targets[0].id == "OWN_LEGAL_ENTITY_KEEP_MODELS"
+            )
+        ]
+        namespace = {
+            "re": re,
+            "_logger": logging.getLogger("test"),
+            "_model_table": lambda env, model: model.replace(".", "_"),
+        }
+        exec(compile(ast.Module(nodes, []), PATH, "exec"), namespace)
+        return namespace
+
+    def test_only_another_vat_makes_a_branch_its_own_legal_entity(self):
+        h = self._vat_helpers()
+        env = FakeModels({"res.company": FakeCompanies(self.VATS)})
+        self.assertTrue(h["_branch_has_own_vat"](env, 1, 2))
+        self.assertFalse(h["_branch_has_own_vat"](env, 1, 7))  # sin CUIT
+        self.assertFalse(h["_branch_has_own_vat"](env, 1, 8))  # el mismo, con guiones
+
+    def test_an_auxiliary_branch_keeps_sharing_the_parent_positions(self):
+        # Tower llega acá con el CUIT ya vaciado por clear_auxiliary_branch_vat
+        h = self._vat_helpers()
+        positions = FakePositions()
+        env = FakeModels(
+            {
+                "res.company": FakeCompanies(self.VATS),
+                "account.fiscal.position": positions,
+            }
+        )
+        h["share_ar_tax_positions_to_legal_entity"](env, 1, [7, 8])
+        self.assertEqual(positions.written, [])
+        h["share_ar_tax_positions_to_legal_entity"](env, 1, [2, 7])
+        self.assertEqual(positions.written, [{"shared_to_branches": "legal_entity"}])
+
+    def test_a_branch_with_its_own_vat_keeps_its_contacts_fiscal_position(self):
+        h = self._vat_helpers()
+        fields = FakeFields(
+            [
+                FakeField("res.partner", "property_account_position_id", "account.fiscal.position"),
+                FakeField("res.partner", "property_payment_term_id", "account.payment.term"),
+            ]
+        )
+        for branch, moved in ((2, False), (7, True)):
+            cr = FakeQueries()
+            env = FakeModels(
+                {"res.company": FakeCompanies(self.VATS), "ir.model.fields": fields}, cr
+            )
+            h["migrate_json_company_dependent"](cr, env, 1, branch)
+            touched = " ".join(cr.queries)
+            self.assertIn("property_payment_term_id", touched)
+            self.assertEqual("property_account_position_id" in touched, moved)
 
 
 if __name__ == "__main__":

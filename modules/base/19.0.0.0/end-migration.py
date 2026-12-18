@@ -1879,6 +1879,12 @@ def migrate_json_company_dependent(cr, env, id_a, id_b):
         "product.product": ["standard_price"],
     }
 
+    # A branch with its own VAT keeps these records, so the values that point
+    # to them stay in its key: in the parent they would point to another company.
+    keep_relations = (
+        OWN_LEGAL_ENTITY_KEEP_MODELS if _branch_has_own_vat(env, id_a, id_b) else set()
+    )
+
     # 1. Buscar todos los campos company_dependent registrados
     dependent_fields = env["ir.model.fields"].search(
         [("company_dependent", "=", True), ("store", "=", True)]
@@ -1888,6 +1894,11 @@ def migrate_json_company_dependent(cr, env, id_a, id_b):
     model_map = {}
     field_type_map = {}
     for f in dependent_fields:
+        if f.relation in keep_relations:
+            _logger.info(
+                "Keeping JSONB of branch company %s: %s.%s", id_b, f.model, f.name
+            )
+            continue
         model_map.setdefault(f.model, []).append(f.name)
         field_type_map[(f.model, f.name)] = f.ttype
 
@@ -5031,20 +5042,17 @@ def check_branch_vat_matches_parent(cr, parent_company_id, branch_company_id):
 def share_ar_tax_positions_to_legal_entity(env, parent_company_id, branch_company_ids):
     """Keep the withholding and perception positions inside their legal entity.
 
-    Once a branch is another legal entity (another VAT, or none), the fiscal
-    positions with AR withholdings or perceptions (l10n_ar_tax_ids) of the
-    parent and of the branches that kept theirs only autodetect in their own
-    legal entity. The rest of the positions (exemption, exports) keep reaching
-    every branch.
+    Once a branch has a VAT of its own, the fiscal positions with AR
+    withholdings or perceptions (l10n_ar_tax_ids) of the parent and of the
+    branches that kept theirs only autodetect in their own legal entity. The
+    rest of the positions (exemption, exports) keep reaching every branch.
     """
     FiscalPosition = env["account.fiscal.position"].with_context(active_test=False)
     if not {"shared_to_branches", "l10n_ar_tax_ids"} <= set(FiscalPosition._fields):
         return
-    Company = env["res.company"]
-    parent_vat = _normalized_vat(Company.browse(parent_company_id).vat)
-    if not parent_vat or all(
-        _normalized_vat(branch.vat) == parent_vat
-        for branch in Company.browse(branch_company_ids)
+    if not any(
+        _branch_has_own_vat(env, parent_company_id, branch_id)
+        for branch_id in branch_company_ids
     ):
         return
     positions = FiscalPosition.search(
@@ -5658,7 +5666,6 @@ def migrate(cr, version):
             )
 
         clear_auxiliary_branch_vat(env, id_a, ids_b)
-        # After clear_auxiliary_branch_vat: a cleared VAT is another legal entity.
         share_ar_tax_positions_to_legal_entity(env, id_a, ids_b)
         step_done(env, "merge:%s:end" % id_a)
     # ========================================================================
